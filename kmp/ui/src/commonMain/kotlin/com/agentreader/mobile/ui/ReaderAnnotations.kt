@@ -11,6 +11,7 @@ import com.agentreader.mobile.engine.newUuid
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
 import io.github.yuroyami.kitepdf.compose.KiteTextSelection
 import io.github.yuroyami.kitepdf.compose.KiteHighlight
+import io.github.yuroyami.kitepdf.compose.KitePageHit
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
@@ -88,8 +89,9 @@ fun addHighlight(
         pageWidth = page.displayWidth,
         pageHeight = page.displayHeight,
         page = pageNumber,
-        chapter = location.chapter,
-        pageInChapter = location.page,
+        // A PDF is one chapter; keeping chapter 0 would make the annotation list say "第 1 章".
+        chapter = if (document.isPdf) null else location.chapter,
+        pageInChapter = if (document.isPdf) null else location.page,
         text = selection.text,
         color = HIGHLIGHT_COLOR_HEX,
     ) ?: return null
@@ -97,6 +99,61 @@ fun addHighlight(
     engine.library.saveAnnotations(document.meta.id, annotations.toList())
     view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
     return annotation
+}
+
+/**
+ * Turns a drag rectangle into a `type = "rect"` annotation, quoting whatever text the rectangle
+ * covers. Coordinates arrive in display space from `KiteDocViewState.hitTestDisplay`.
+ */
+fun addRectAnnotation(
+    document: LoadedDocument,
+    engine: DocumentEngine,
+    annotations: MutableList<Annotation>,
+    view: KiteDocViewState,
+    start: KitePageHit,
+    end: KitePageHit,
+): Annotation? {
+    if (start.pageIndex != end.pageIndex) return null
+    val location = start.location ?: return null
+    val left = minOf(start.x, end.x)
+    val right = maxOf(start.x, end.x)
+    val bottom = minOf(start.y, end.y)
+    val top = maxOf(start.y, end.y)
+    if (right - left < 4.0 || top - bottom < 4.0) return null
+    val page = runCatching { document.kite.page(location) }.getOrNull() ?: return null
+    val rect = KiteRectangle(left, bottom, right, top)
+    val pageNumber = if (document.isPdf) {
+        (document.kite.pageIndexOf(location) ?: -1) + 1
+    } else {
+        location.chapter + 1
+    }
+    if (pageNumber < 1) return null
+    val annotation = AnnotationFactory.fromSelection(
+        id = newUuid(),
+        quads = listOf(rect),
+        pageWidth = page.displayWidth,
+        pageHeight = page.displayHeight,
+        page = pageNumber,
+        chapter = if (document.isPdf) null else location.chapter,
+        pageInChapter = if (document.isPdf) null else location.page,
+        text = document.textInRect(location, rect),
+        color = HIGHLIGHT_COLOR_HEX,
+        type = "rect",
+    ) ?: return null
+    annotations += annotation
+    engine.library.saveAnnotations(document.meta.id, annotations.toList())
+    view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
+    return annotation
+}
+
+/** Where an annotation lives, for the list panel and jumps. */
+fun Annotation.toLocation(document: LoadedDocument): KiteLocation? {
+    val chapter = chapter
+    return when {
+        document.isPdf && page >= 1 -> KiteLocation(0, page - 1)
+        chapter != null -> KiteLocation(chapter, pageInChapter ?: 0)
+        else -> null
+    }
 }
 
 /** Maps one engine search result back to a viewer hit. */

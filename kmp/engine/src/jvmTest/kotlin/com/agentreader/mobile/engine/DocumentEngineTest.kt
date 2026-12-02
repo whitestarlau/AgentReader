@@ -1,6 +1,7 @@
 package com.agentreader.mobile.engine
 
 import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.writer.PdfBuilder
 import io.github.yuroyami.kitepdf.writer.StandardFont
 import okio.FileSystem
@@ -60,6 +61,24 @@ class DocumentEngineTest {
             assertEquals(null, hits.first().chapter)
             assertEquals(null, hits.first().pageInChapter)
             assertTrue(hits.first().quads.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun textInRectQuotesIntersectingLines() {
+        val meta = engine.import("sample.pdf", pdf)
+        engine.open(meta.id).use { doc ->
+            val location = KiteLocation(0, 0)
+            val line = doc.kite.page(location).textContent()!!.blocks.first().lines.first()
+            val bounds = line.bounds
+            val around = KiteRectangle(
+                left = bounds.left - 1.0,
+                bottom = bounds.bottom - 1.0,
+                right = bounds.right + 1.0,
+                top = bounds.top + 1.0,
+            )
+            assertTrue(doc.textInRect(location, around).contains(line.text.trim()), line.text)
+            assertTrue(doc.textInRect(location, KiteRectangle(0.0, 0.0, 5.0, 5.0)).isEmpty())
         }
     }
 

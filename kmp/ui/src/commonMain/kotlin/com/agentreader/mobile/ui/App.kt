@@ -1,7 +1,9 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.engine.Annotation
@@ -45,16 +51,20 @@ import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import io.github.yuroyami.kitepdf.compose.KiteDocView
 import io.github.yuroyami.kitepdf.compose.KiteDocViewColors
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
+import io.github.yuroyami.kitepdf.compose.KitePageHit
 import io.github.yuroyami.kitepdf.compose.KiteSelectionMenu
 import io.github.yuroyami.kitepdf.compose.rememberKiteDocViewState
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 private val ShellBackground = Color(0xFF1E1E1E)
 
-private enum class ReaderPanel { None, Toc, Search }
+private enum class ReaderPanel { None, Toc, Search, Annotations }
 
 /**
  * The whole app: a shelf, and a reader that shows one document. The host only provides
@@ -183,6 +193,7 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
         }
     }
     var panel by remember { mutableStateOf(ReaderPanel.None) }
+    var rectMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(annotations.toList()) {
         view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
@@ -201,42 +212,75 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        doc.meta.displayTitle(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            doc.meta.displayTitle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(pageLabel(view), style = MaterialTheme.typography.labelSmall)
+                    }
                 },
                 navigationIcon = {
                     TextButton(onClick = { state.backToShelf() }) { Text("返回") }
                 },
                 actions = {
-                    TextButton(onClick = { panel = ReaderPanel.Toc }) { Text("目录") }
-                    TextButton(onClick = { panel = ReaderPanel.Search }) { Text("搜索") }
-                    Text(pageLabel(view), modifier = Modifier.padding(end = 8.dp))
+                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Toc }) {
+                        Text("目录")
+                    }
+                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Search }) {
+                        Text("搜索")
+                    }
+                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Annotations }) {
+                        Text("标注")
+                    }
+                    TextButton(onClick = { panel = ReaderPanel.None; rectMode = !rectMode }) {
+                        Text(if (rectMode) "退出框选" else "框选")
+                    }
                 },
             )
         },
     ) { padding ->
-        KiteDocView(
-            state = view,
-            modifier = Modifier.fillMaxSize().padding(padding),
-            layout = KiteDocLayout.Paged(Orientation.Horizontal),
-            colors = KiteDocViewColors(
-                pageBackground = Color.White,
-                viewportBackground = Color(0xFF1A1A1A),
-            ),
-            overlay = { overlayState ->
-                KiteSelectionMenu(
-                    state = overlayState,
-                    items = emptyList(),
-                    highlightColors = listOf(defaultHighlightColor()),
-                    onHighlightColorPicked = { selection, _ ->
-                        addHighlight(doc, state.engine, annotations, view, selection)
-                    },
-                )
-            },
-        )
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            KiteDocView(
+                state = view,
+                modifier = Modifier.fillMaxSize(),
+                layout = KiteDocLayout.Paged(Orientation.Horizontal),
+                colors = KiteDocViewColors(
+                    pageBackground = Color.White,
+                    viewportBackground = Color(0xFF1A1A1A),
+                ),
+                userScrollEnabled = !rectMode,
+                selectionEnabled = !rectMode,
+                overlay = { overlayState ->
+                    KiteSelectionMenu(
+                        state = overlayState,
+                        items = emptyList(),
+                        highlightColors = listOf(defaultHighlightColor()),
+                        onHighlightColorPicked = { selection, _ ->
+                            addHighlight(doc, state.engine, annotations, view, selection)
+                        },
+                    )
+                },
+            )
+            if (rectMode) {
+                RectSelectionOverlay(view) { start, end ->
+                    rectMode = false
+                    addRectAnnotation(doc, state.engine, annotations, view, start, end)
+                }
+                Surface(
+                    color = Color(0xCC000000),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),
+                ) {
+                    Text(
+                        "拖动框选区域，松手生成标注",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
     }
 
     when (panel) {
@@ -261,7 +305,84 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
             onDismiss = { panel = ReaderPanel.None },
         )
 
+        ReaderPanel.Annotations -> AnnotationsSheet(
+            annotations = annotations.toList(),
+            onPick = { annotation ->
+                panel = ReaderPanel.None
+                annotation.toLocation(doc)?.let { location ->
+                    scope.launch { view.scrollTo(location) }
+                }
+            },
+            onDelete = { annotation ->
+                annotations.remove(annotation)
+                state.engine.library.saveAnnotations(doc.meta.id, annotations.toList())
+                view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
+            },
+            onDismiss = { panel = ReaderPanel.None },
+        )
+
         ReaderPanel.None -> Unit
+    }
+}
+
+/**
+ * A transparent layer that turns a drag into a rectangle. The viewer is told not to scroll or
+ * select while it is up, so every gesture here belongs to the selection.
+ */
+@Composable
+private fun RectSelectionOverlay(
+    view: KiteDocViewState,
+    onDone: (KitePageHit, KitePageHit) -> Unit,
+) {
+    var start by remember { mutableStateOf<Offset?>(null) }
+    var current by remember { mutableStateOf<Offset?>(null) }
+
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) {
+            detectDragGestures(
+                onDragStart = { offset ->
+                    start = offset
+                    current = offset
+                },
+                onDrag = { change, _ -> current = change.position },
+                onDragEnd = {
+                    val from = start
+                    val to = current
+                    start = null
+                    current = null
+                    if (from != null && to != null) {
+                        val hitStart = view.hitTestDisplay(from)
+                        val hitEnd = view.hitTestDisplay(to)
+                        if (hitStart != null && hitEnd != null) onDone(hitStart, hitEnd)
+                    }
+                },
+                onDragCancel = {
+                    start = null
+                    current = null
+                },
+            )
+        },
+    ) {
+        val from = start
+        val to = current
+        if (from != null && to != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val left = min(from.x, to.x)
+                val top = min(from.y, to.y)
+                val size = Size(abs(to.x - from.x), abs(to.y - from.y))
+                drawRect(
+                    color = Color(0x33FFEB3B),
+                    topLeft = Offset(left, top),
+                    size = size,
+                )
+                drawRect(
+                    color = Color(0xFFFF9800),
+                    topLeft = Offset(left, top),
+                    size = size,
+                    style = Stroke(width = 2f),
+                )
+            }
+        }
     }
 }
 

@@ -105,7 +105,17 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 | 预置一条 `annotations.json` 标注后重开 | ✅ 按归一化 rect 绘制在页面上（颜色解析、坐标换算正确） |
 | 长按划词 → 高亮 | ⚠️ adb 合成手势（`input swipe` / `draganddrop` / `motionevent`）无法触发 KitePDF 的长按选区，需真机手测 |
 
-未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB 标注、矩形框选。
+### 矩形框选与标注列表（M1 第三片）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 点「框选」后拖动 | ✅ 透明层捕获拖拽，松手生成 `type:"rect"` 标注；视口坐标经 `hitTestDisplay` 换成页面坐标 |
+| 框内文字 | ✅ `textInRect` 按行 bounds 求交，标注 `text` 为框内原文（无需 OCR 即可引用） |
+| 标注列表 | ✅ 显示页码/章节 + 片段；点条目跳转，删除按钮移除并重写 `annotations.json` |
+| 页/章标签 | ✅ 修正 PDF 标注被标成「第 1 章」：PDF 写入时 `chapter=null` |
+| 删除 | ✅ `annotations.json` 回到 `[]` |
+
+未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB 标注、真机长按划词。
 
 ## 7. 下一步（按计划）
 

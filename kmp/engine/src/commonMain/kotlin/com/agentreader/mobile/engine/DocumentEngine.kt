@@ -6,6 +6,7 @@ import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteDocument
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
+import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.document.KiteDocFormat
@@ -48,6 +49,26 @@ class LoadedDocument internal constructor(
     /** Plain text of the page at [location]. */
     fun text(location: KiteLocation): String =
         runCatching { kite.page(location).textContent()?.plainText.orEmpty() }.getOrDefault("")
+
+    /**
+     * The text of the lines that intersect [rect] (display space, y-down). This is what a
+     * rectangular selection quotes; OCR is only needed when it comes back empty.
+     */
+    fun textInRect(location: KiteLocation, rect: KiteRectangle): String {
+        val structured = runCatching { kite.page(location).textContent() }.getOrNull() ?: return ""
+        val parts = ArrayList<String>()
+        for (block in structured.blocks) {
+            for (line in block.lines) {
+                val bounds = line.bounds
+                val intersects = !(
+                    bounds.right < rect.left || bounds.left > rect.right ||
+                        bounds.top < rect.bottom || bounds.bottom > rect.top
+                    )
+                if (intersects && line.text.isNotBlank()) parts += line.text.trim()
+            }
+        }
+        return parts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+    }
 
     /**
      * Flattened outline, depth-first, in reading order.

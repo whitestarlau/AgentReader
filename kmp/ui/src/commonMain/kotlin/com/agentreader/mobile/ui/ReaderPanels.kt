@@ -13,6 +13,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.LoadedDocument
 import com.agentreader.mobile.engine.OutlineEntry
 import com.agentreader.mobile.engine.SearchResult
@@ -126,4 +128,49 @@ fun SearchSheet(
 private fun hitLocation(hit: SearchResult): String {
     val chapter = hit.chapter
     return if (chapter != null) "第 ${chapter + 1} 章" else if (hit.page >= 1) "第 ${hit.page} 页" else ""
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AnnotationsSheet(
+    annotations: List<Annotation>,
+    onPick: (Annotation) -> Unit,
+    onDelete: (Annotation) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        if (annotations.isEmpty()) {
+            Text("还没有标注", modifier = Modifier.padding(24.dp))
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(bottom = 24.dp),
+            ) {
+                items(annotations, key = { it.id }) { annotation ->
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                annotation.text?.takeIf { it.isNotBlank() } ?: "（无文本）",
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        supportingContent = { Text(annotationLocation(annotation)) },
+                        trailingContent = {
+                            TextButton(onClick = { onDelete(annotation) }) { Text("删除") }
+                        },
+                        modifier = Modifier.clickable { onPick(annotation) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun annotationLocation(annotation: Annotation): String {
+    val chapter = annotation.chapter
+    return if (chapter != null) {
+        "第 ${chapter + 1} 章"
+    } else {
+        "第 ${annotation.page} 页"
+    }
 }
