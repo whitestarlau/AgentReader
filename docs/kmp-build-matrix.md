@@ -4,11 +4,12 @@
 
 ## 1. 结论
 
-`kmp/engine` 已在 **JVM / Android / iOS（arm64 + simulator）** 三端编译通过，JVM 单测 11 项全绿；
-KitePDF 0.14.0 与 Kotlin 2.4.21、AGP 9.5.1、`compileSdk 36` 可以共存。
+`kmp/engine` 在 **JVM / Android / iOS（arm64 + simulator）** 编译通过，JVM 单测 11 项全绿；
+`kmp/ui` 用 **Compose Multiplatform 1.13.0 + kitepdf-compose-viewer** 编出 Android APK 与 iOS framework；
+KitePDF 0.14.0 与 Kotlin 2.4.21、AGP 9.5.1、`compileSdk 37.2` 可以共存。
 
-尚未验证：`kitepdf-compose-viewer`（它依赖 Compose 1.13.0-alpha02）、Android app 模块、iOS framework 链接。
-这些留到 M1 的第一个 PR（UI 骨架）。
+`kitepdf-compose-viewer` 的 `1.13.0-alpha02` 依赖被 1.13.0 稳定版覆盖，实测可用。
+尚未做真机/模拟器运行验证（本机无连接设备）。
 
 ## 2. 版本矩阵
 
@@ -19,10 +20,12 @@ KitePDF 0.14.0 与 Kotlin 2.4.21、AGP 9.5.1、`compileSdk 36` 可以共存。
 | Gradle | 9.9.1（wrapper，来自 KitePDF consumer 样例） | ✅ |
 | Kotlin | 2.4.21 | ✅ |
 | AGP | 9.5.1（`com.android.kotlin.multiplatform.library`） | ✅ |
-| compileSdk / targetSdk | 36（构建时自动安装） | ✅ |
+| compileSdk | 37.2（minor API level；构建时自动安装） | ✅ |
+| targetSdk | 36 | ✅ |
 | minSdk | 29（`kitepdf-native-renderer` 下限） | ✅ |
 | KitePDF | 0.14.0（`kitepdf` + `kitepdf-native-renderer`） | ✅ |
-| Compose Multiplatform | 1.13.0（尚未被任何模块消费） | ⏳ M1 |
+| Compose Multiplatform | 1.13.0（runtime/foundation/material3/ui） | ✅ |
+| kitepdf-compose-viewer | 0.14.0 | ✅ |
 | okio | 3.18.2 | ✅ |
 | kotlinx-serialization | 1.13.0 | ✅ |
 | kotlinx-coroutines | 1.11.0 | ✅ |
@@ -38,12 +41,17 @@ export ANDROID_USER_HOME="$PWD/.android-home"    # 同上
 export ANDROID_HOME="$PWD/.android-sdk"          # 工作区内 SDK 副本
 export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 
-./gradlew :engine:jvmTest                        # 11 tests
-./gradlew :engine:assemble                       # AAR + iOS klibs
-./gradlew :engine:compileKotlinIosSimulatorArm64
+./gradlew :engine:jvmTest                                # 11 tests
+./gradlew :engine:assemble                               # AAR + iOS klibs
+./gradlew :app-android:assembleDebug                     # 47 MB debug APK
+./gradlew :ui:linkDebugFrameworkIosSimulatorArm64        # iOS framework
 ```
 
-产物：`engine/build/outputs/aar/engine.aar`（96 KB，不含依赖）。
+产物：
+
+- `engine/build/outputs/aar/engine.aar`（96 KB，不含依赖）
+- `app-android/build/outputs/apk/debug/app-android-debug.apk`（47 MB，`com.agentreader.mobile`）
+- `ui/build/bin/iosSimulatorArm64/debugFramework/AgentReaderKit.framework`
 
 ## 4. 踩到的坑（已解决）
 
@@ -57,6 +65,9 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 | `Unresolved reference: SYSTEM` 在 metadata 编译 | 同上 | 同上 |
 | `Cannot infer type for T` | 私有 `readJson<T>` 的泛型未使用 | 去掉未使用的泛型参数 |
 | `commonTest` 警告 | AGP 9 默认不开 Android host test | 暂时忽略；需要时加 `withHostTest {}` |
+| `kotlin-android` 插件直接报错 | AGP 9 内置 Kotlin，禁止再应用该插件 | 只应用 `com.android.application` + Compose Compiler 插件 |
+| `Starting in Kotlin 2.0, the Compose Compiler Gradle plugin is required` | `buildFeatures.compose = true` 需要编译器插件 | 在 app 模块应用 `org.jetbrains.kotlin.plugin.compose` |
+| androidx/core 1.19、compose 1.13 要求 compileSdk ≥ 37.1 | KMP 与 Compose 1.13 的 Android 依赖基线 | `compileSdk { version = release(37) { minorApiLevel = 2 } }` |
 
 ## 5. 已验证的引擎行为（JVM）
 
@@ -72,7 +83,7 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 
 ## 6. 下一步（按计划）
 
-1. M1 第一 PR：`:ui` 模块 + `kitepdf-compose-viewer` + Compose 1.13.0（验证 alpha02 依赖是否被 stable 覆盖）。
-2. Android app 模块（`com.android.application` + Compose），跑通 `assembleDebug`。
-3. iOS framework 链接（`linkDebugFrameworkIosSimulatorArm64`）与 Swift 宿主。
+1. 真机/模拟器跑一次 APK：书架 → 导入 PDF → 翻页 → 返回（本机无连接设备，未验证）。
+2. iOS 宿主（SwiftUI + `AgentReaderKit.framework`）与文档选择器。
+3. 阅读器补齐：目录、搜索、划词高亮、矩形框选、进度恢复。
 4. 10 份真实文档的行为/性能基线（`docs/kmp-plan.md` §8.2）。

@@ -18,7 +18,11 @@ dependencyResolutionManagement {
 rootProject.name = "agentreader-mobile"
 
 include(":engine")
-// Added as their M0/M1 modules land (see docs/kmp-plan.md §3.2):
-// include(":ui")
+include(":ui")
+include(":app-android")
+// Added when they land (see docs/kmp-plan.md §3.2):
+// include(":db")
+// include(":ai")
+// include(":sync")
+// include(":app-desktop")
 // include(":bridge")
-// include(":app-android")

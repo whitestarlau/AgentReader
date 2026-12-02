@@ -8,8 +8,8 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | `:engine` | ✅ 三端编译 | KitePDF 门面、Library（桌面同款书库）、标注/进度、封面/栅格 |
-| `:ui` | ⏳ M1 | Compose Multiplatform 界面（书架 / 阅读 / 侧栏 / 设置） |
-| `:app-android` | ⏳ M1 | Android 宿主 |
+| `:ui` | ✅ 书架 + 阅读器骨架 | Compose Multiplatform 界面，`KiteDocView` 阅读 PDF/EPUB |
+| `:app-android` | ✅ debug APK | 宿主 + SAF 导入（书架 → 阅读 → 返回） |
 | `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
@@ -26,8 +26,10 @@ export ANDROID_USER_HOME="$PWD/.android-home"
 export ANDROID_HOME="$PWD/.android-sdk"
 export KONAN_DATA_DIR="$PWD/.konan"
 
-./gradlew :engine:jvmTest          # 单测
-./gradlew :engine:assemble         # Android AAR + iOS klib
+./gradlew :engine:jvmTest                      # 单测
+./gradlew :engine:assemble                     # Android AAR + iOS klib
+./gradlew :app-android:assembleDebug           # debug APK
+./gradlew :ui:linkDebugFrameworkIosSimulatorArm64  # iOS framework
 ```
 
 首次构建会下载 Gradle、Kotlin/Native、Android platform 36 与 build-tools 36（约 1–2 GB）。
