@@ -81,7 +81,23 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 
 `GeometryTest` 覆盖归一化/反归一化、多行 union、`AnnotationFactory` 的桌面兼容字段、空 quads 拒绝、rect clamp。
 
-## 6. 下一步（按计划）
+## 6. 运行验证（Android 模拟器）
+
+环境：AVD `Pixel_3a_API_32_arm64-v8a`（API 32），`-no-window -gpu swiftshader_indirect`。
+
+| 步骤 | 结果 |
+| --- | --- |
+| 安装 47 MB debug APK 并启动 | ✅ 空书架正常渲染（深色主题、中文字体） |
+| 用 `run-as` 预置一份 585 KB PDF（`corpus/public-joss-10644.pdf`） | ✅ 书架显示标题 / 格式 / "未开始" |
+| 点击打开 | ✅ 首页完整渲染（文本、图片、链接着色），标题栏显示 `1 / 6` |
+| 左滑翻页 | ✅ 第 2 页渲染，`2 / 6` |
+| 进度写回 | ✅ `doc.json` 得到 `lastPage:2`、`numPages:6`、`unit:page` |
+| 杀进程重启后再打开 | ✅ 恢复到第 2 页 |
+| AndroidRuntime 崩溃 | ✅ 无 |
+
+未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB、标注/搜索/目录。
+
+## 7. 下一步（按计划）
 
 1. 真机/模拟器跑一次 APK：书架 → 导入 PDF → 翻页 → 返回（本机无连接设备，未验证）。
 2. iOS 宿主（SwiftUI + `AgentReaderKit.framework`）与文档选择器。
