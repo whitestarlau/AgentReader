@@ -14,6 +14,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okio.FileSystem
 import okio.Path
+import okio.Path.Companion.toPath
 import kotlin.math.max
 
 /** What one sync run did, for the UI and for the request budget. */
@@ -35,6 +36,12 @@ class SettingsFile(
     private val stampsPath: Path,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    constructor(valuesPath: String, stampsPath: String) :
+        this(systemFileSystem(), valuesPath.toPath(), stampsPath.toPath())
+
+    constructor(fs: FileSystem, valuesPath: String, stampsPath: String) :
+        this(fs, valuesPath.toPath(), stampsPath.toPath())
 
     fun readValues(): Map<String, String> {
         val element = read(valuesPath) as? JsonObject ?: return emptyMap()
@@ -86,6 +93,8 @@ class SyncStore(
     val root: Path,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    constructor(root: String) : this(systemFileSystem(), root.toPath())
 
     init {
         fs.createDirectories(root)
@@ -183,6 +192,7 @@ class SyncEngine(
     // --- settings -------------------------------------------------------------
 
     private suspend fun syncSettings(): List<SettingsConflict> {
+        backend.mkdir("settings").also { requests++ }
         val remoteBytes = backend.get("settings/state.json").also { requests++ }
         val remote = remoteBytes?.let {
             runCatching { json.decodeFromJsonElement(SettingsState.serializer(), json.parseToJsonElement(it.decodeToString())) }.getOrNull()
@@ -213,6 +223,8 @@ class SyncEngine(
 
     private suspend fun syncDocs(): Quad<List<DocConflict>, Int, Int, Int> {
         val conflicts = ArrayList<DocConflict>()
+        backend.mkdir("state").also { requests++ }
+        backend.mkdir("deleted").also { requests++ }
         val localIds = port.list(library).toSet()
         val remoteStates = backend.list("state").also { requests++ }.filter { !it.isDirectory }
         val remoteIds = remoteStates.mapNotNull { it.path.removeSuffix(".json").takeIf { id -> it.path.endsWith(".json") && "/" !in id } }.toSet()

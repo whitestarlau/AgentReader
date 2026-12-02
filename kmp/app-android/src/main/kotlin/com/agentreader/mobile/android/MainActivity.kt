@@ -16,8 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.Library
+import com.agentreader.mobile.sync.SettingsFile
+import com.agentreader.mobile.sync.SyncStore
 import com.agentreader.mobile.ui.AgentReaderApp
 import com.agentreader.mobile.ui.ReaderAppState
+import com.agentreader.mobile.ui.SyncController
 import com.agentreader.mobile.ui.rememberReaderAppState
 import java.io.File
 
@@ -33,6 +36,13 @@ class MainActivity : ComponentActivity() {
         // Same on-disk library shape as the desktop app, rooted in the app's private files dir.
         val libraryRoot = File(filesDir, "library").absolutePath
         val engine = DocumentEngine(Library(libraryRoot))
+
+        val base = filesDir.absolutePath
+        val syncController = SyncController(
+            library = engine.library,
+            settings = SettingsFile("$base/settings.json", "$base/settings-stamps.json"),
+            store = SyncStore("$base/sync"),
+        )
 
         setContent {
             val state = rememberReaderAppState(engine)
@@ -50,6 +60,7 @@ class MainActivity : ComponentActivity() {
             AgentReaderApp(
                 state = state,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
+                syncController = syncController,
             )
         }
     }

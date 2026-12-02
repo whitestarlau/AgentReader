@@ -150,6 +150,16 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 
 结论：Kotlin↔Swift 的接口与工程结构已就位，运行验证受本机环境限制（不是代码问题）。
 
+### 云同步接入（M6）
+
+| 步骤 | 结果 |
+| --- | --- |
+| `tools/dav-server.py`（Python 本地 WebDAV） | ✅ PROPFIND/GET/PUT/DELETE/MKCOL/MOVE 均可；PROPFIND 需读掉请求体，否则 keep-alive 会把残留字节当成下一个请求 |
+| Android「同步」页填 `http://10.0.2.2:8080` + 目录 `AgentReader` | ✅ 推送 4 本、拉取 4 本（首次无基线） |
+| 第二次同步 | ✅ 推送 4 / 拉取 0，远端无重复文件 |
+| 删一本书后再同步 | ✅ 推送 3 / 删除 1，远端出现 `deleted/{docId}.json` 且对应 `state/{docId}.json` 消失 |
+| 明文 HTTP | debug 包用 `src/debug/AndroidManifest.xml` 放行；release 保持默认禁止 |
+
 ## 7. 下一步（按计划）
 
 1. 真机/模拟器跑一次 APK：书架 → 导入 PDF → 翻页 → 返回（本机无连接设备，未验证）。

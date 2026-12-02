@@ -11,7 +11,7 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:ui` | ✅ 书架 + 阅读器骨架 | Compose Multiplatform 界面，`KiteDocView` 阅读 PDF/EPUB |
 | `:app-android` | ✅ debug APK | 宿主 + SAF 导入 + Open-with |
 | `:app-ios` | ✅ 工程 + Swift 宿主 | SwiftUI 包一层 `MainViewController()`；iOS 平台运行时需本机安装 |
-| `:sync` | ✅ 逻辑 + WebDAV + 引擎 | HLC 时钟、三方合并、墓碑、`DocPort`、WebDAV 客户端、`SyncEngine`（设置 + 书库）；UI 待做 |
+| `:sync` | ✅ 逻辑 + WebDAV + 引擎 | HLC 时钟、三方合并、墓碑、`DocPort`、WebDAV 客户端、`SyncEngine`；Android 设置页有最小同步入口 |
 | `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
@@ -41,6 +41,17 @@ export KONAN_DATA_DIR="$PWD/.konan"
 - 书库格式与桌面版一致（`library/{docId}/doc.json`、`annotations.json`、`chats/*.jsonl` 等），不转换。
 - `docId = sha256(原始字节) 前 16 位十六进制`，与桌面版相同。
 - 写 JSON 时保留未知字段与 `updatedAt`/`deviceId` 同步戳。
+
+## 本地 WebDAV 验证
+
+`tools/dav-server.py` 是一个只用于本地验证的小型 WebDAV 服务（PROPFIND/GET/PUT/DELETE/MKCOL/MOVE）：
+
+```bash
+DAV_ROOT=/tmp/agentreader-dav python3 tools/dav-server.py   # http://127.0.0.1:8080
+# Android 模拟器里填 http://10.0.2.2:8080，同步目录 AgentReader
+```
+
+调试包的 `src/debug/AndroidManifest.xml` 允许明文 HTTP；release 包不允许。
 
 ## iOS
 

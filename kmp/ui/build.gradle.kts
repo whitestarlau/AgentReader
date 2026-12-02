@@ -30,6 +30,7 @@ kotlin {
         commonMain.dependencies {
             // The composables take engine types (LoadedDocument / DocumentEngine) in their API.
             api(project(":engine"))
+            api(project(":sync"))
             api(compose.runtime)
             api(compose.foundation)
             api(compose.material3)

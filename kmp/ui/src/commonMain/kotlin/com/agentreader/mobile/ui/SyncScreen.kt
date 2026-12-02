@@ -1,0 +1,112 @@
+package com.agentreader.mobile.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+/** Minimal WebDAV setup + sync run. Presets and conflict resolution come later. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val config = remember { controller.config() }
+    var endpoint by remember { mutableStateOf(config.endpoint) }
+    var user by remember { mutableStateOf(config.user) }
+    var password by remember { mutableStateOf(config.password) }
+    var root by remember { mutableStateOf(config.root) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("云同步") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("WebDAV", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = endpoint,
+                onValueChange = { endpoint = it },
+                label = { Text("服务器地址") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = user,
+                onValueChange = { user = it },
+                label = { Text("账号") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("应用密码") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = root,
+                onValueChange = { root = it },
+                label = { Text("同步目录") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { scope.launch { controller.sync(endpoint, user, password, root) } },
+                enabled = controller.state !is SyncUiState.Running && endpoint.isNotBlank(),
+            ) {
+                Text("开始同步")
+            }
+
+            when (val state = controller.state) {
+                SyncUiState.Idle -> Text(
+                    "填写地址后同步：设置、标注、阅读进度与会话都会合并，原书按需上传。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                SyncUiState.Running -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("同步中…")
+                }
+                is SyncUiState.Done -> {
+                    Text("推送 ${state.pushed} 本 · 拉取 ${state.pulled} 本 · 删除 ${state.deleted} 本")
+                    if (state.conflicts.isNotEmpty()) {
+                        Text("冲突 ${state.conflicts.size} 条：", style = MaterialTheme.typography.titleSmall)
+                        for (conflict in state.conflicts.take(20)) {
+                            Text("· $conflict", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                is SyncUiState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}

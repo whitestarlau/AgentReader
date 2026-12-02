@@ -71,7 +71,11 @@ private enum class ReaderPanel { None, Toc, Search, Annotations }
  * the file picker, so the same composable runs on Android and iOS.
  */
 @Composable
-fun AgentReaderApp(state: ReaderAppState, onPickFile: () -> Unit) {
+fun AgentReaderApp(
+    state: ReaderAppState,
+    onPickFile: () -> Unit,
+    syncController: SyncController? = null,
+) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             background = ShellBackground,
@@ -80,10 +84,13 @@ fun AgentReaderApp(state: ReaderAppState, onPickFile: () -> Unit) {
         ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            var showSync by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize()) {
                 val doc = state.opened
-                if (doc == null) {
-                    ShelfScreen(state, onPickFile)
+                if (showSync && syncController != null) {
+                    SyncScreen(controller = syncController, onBack = { showSync = false })
+                } else if (doc == null) {
+                    ShelfScreen(state, onPickFile, syncController != null) { showSync = true }
                 } else {
                     ReaderScreen(state, doc)
                 }
@@ -108,12 +115,20 @@ fun AgentReaderApp(state: ReaderAppState, onPickFile: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShelfScreen(state: ReaderAppState, onPickFile: () -> Unit) {
+private fun ShelfScreen(
+    state: ReaderAppState,
+    onPickFile: () -> Unit,
+    hasSync: Boolean,
+    onOpenSync: () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("AgentReader") },
-                actions = { TextButton(onClick = onPickFile) { Text("导入") } },
+                actions = {
+                    if (hasSync) TextButton(onClick = onOpenSync) { Text("同步") }
+                    TextButton(onClick = onPickFile) { Text("导入") }
+                },
             )
         },
     ) { padding ->

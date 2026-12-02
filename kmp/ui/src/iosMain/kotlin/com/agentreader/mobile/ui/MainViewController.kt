@@ -5,6 +5,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.window.ComposeUIViewController
 import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.Library
+import com.agentreader.mobile.sync.SettingsFile
+import com.agentreader.mobile.sync.SyncStore
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -40,11 +42,20 @@ import kotlin.coroutines.resume
  */
 fun MainViewController(): UIViewController = ComposeUIViewController {
     val engine = remember { DocumentEngine(Library(documentsLibraryPath())) }
+    val syncController = remember {
+        val base = documentsLibraryPath().removeSuffix("/library")
+        SyncController(
+            library = engine.library,
+            settings = SettingsFile("$base/settings.json", "$base/settings-stamps.json"),
+            store = SyncStore("$base/sync"),
+        )
+    }
     val state = rememberReaderAppState(engine)
     val scope = rememberCoroutineScope()
     val picker = remember { IosDocumentPicker() }
     AgentReaderApp(
         state = state,
+        syncController = syncController,
         onPickFile = {
             scope.launch {
                 picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }

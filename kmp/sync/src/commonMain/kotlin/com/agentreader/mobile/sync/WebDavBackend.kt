@@ -18,6 +18,13 @@ import kotlinx.io.readByteArray
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
+/** The platform HTTP client for sync (OkHttp on Android/JVM, Darwin on iOS). */
+internal expect fun createSyncHttpClient(): HttpClient
+
+/** A WebDAV backend on the platform's HTTP client; the only factory the app layer needs. */
+fun createWebDavBackend(endpoint: String, root: String, username: String, password: String): WebDavBackend =
+    WebDavBackend(createSyncHttpClient(), endpoint, root, username, password)
+
 /** One entry of a remote directory, already relative to the sync root. */
 data class RemoteEntry(
     val path: String,
