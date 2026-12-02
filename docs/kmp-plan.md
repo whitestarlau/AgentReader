@@ -681,3 +681,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M3 起步**：`:ai` 内核——OpenAI 兼容与 Anthropic 流式（SSE、tool_calls、usage）、工具循环（最多 8 轮）、文档工具（info/read_page/read_chapter/search_document/locate_text）、会话 `conversations.json` + JSONL；阅读页聊天界面（流式、工具状态、会话切换/新建）。模拟器用假模型验证「提问 → 调用 read_page → 引用页文作答」。 |
 | 2026-12-02 | **M3 续**：设置页新增 AI 分区（地址/模型/Key/协议，写回 settings.json）；聊天每次发送重新读取配置；选区菜单「引用到对话」把原文带进输入框。模拟器验证设置回填、保存、同一会话连续两轮对话。 |
 | 2026-12-02 | **M3 续**：自写轻量 Markdown 渲染（标题/段落/列表/引用/代码块/行内代码/粗斜/链接）；对话导出 MD/HTML/JSON，Android 走 SAF `CreateDocument` 保存。模拟器验证渲染与导出文件内容。 |
+| 2026-12-02 | **M3 续**：@ 提及（`@P页码` / `@C章号` / `@A标注id`，输入时出候选，发送时把对应正文注入本轮 system 上下文）；会话重命名/删除（后端已有，UI 菜单接入）。模拟器验证提及候选与上下文注入（假模型日志 `has_context=True`）；重命名 UI 未在模拟器里点通。 |

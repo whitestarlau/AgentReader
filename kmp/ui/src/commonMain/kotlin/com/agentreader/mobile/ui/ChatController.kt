@@ -16,7 +16,9 @@ import com.agentreader.mobile.ai.DocTools
 import com.agentreader.mobile.ai.StoredMessage
 import com.agentreader.mobile.ai.buildSystemPrompt
 import com.agentreader.mobile.ai.createChatProvider
+import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.LoadedDocument
+import io.github.yuroyami.kitepdf.core.KiteLocation
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.currentTimeMillis
 import com.agentreader.mobile.engine.newUuid
@@ -36,7 +38,7 @@ data class UiMessage(
  * transcript, and the tool loop from `:ai`.
  */
 class ChatController(
-    library: Library,
+    private val library: Library,
     private val document: LoadedDocument,
     /** Read on every send, so a settings change applies to the next message. */
     private val configProvider: () -> AiConfig?,
@@ -105,6 +107,72 @@ class ChatController(
     private fun sanitizeFileName(name: String): String =
         name.map { c -> if (c in "\\/:*?\"<>|") '_' else c }.joinToString("").take(80)
 
+    /** One @-mention the input can insert. */
+    data class MentionItem(val token: String, val label: String)
+
+    /** Chapters/pages/annotations matching [query] (empty query shows a short default list). */
+    fun mentionItems(query: String): List<MentionItem> {
+        val items = ArrayList<MentionItem>()
+        val annotations = runCatching { library.annotations(docId) }.getOrDefault(emptyList<Annotation>())
+        for (annotation in annotations.take(20)) {
+            val snippet = annotation.text?.take(14)?.replace("\n", " ") ?: "标注"
+            items += MentionItem("@A${annotation.id.take(8)}", "标注 P${annotation.page} $snippet")
+        }
+        if (document.isPdf) {
+            val pages = (1..document.knownPageCount().coerceAtMost(60))
+            for (page in pages) items += MentionItem("@P$page", "第 $page 页")
+        } else {
+            val chapters = (1..document.kite.chapterCount.coerceAtMost(60))
+            for (chapter in chapters) items += MentionItem("@C$chapter", "第 $chapter 章")
+        }
+        val needle = query.trim().lowercase()
+        val filtered = if (needle.isEmpty()) items else items.filter {
+            it.label.lowercase().contains(needle) || it.token.lowercase().contains(needle)
+        }
+        return filtered.take(12)
+    }
+
+    /** Expands `@P12`, `@C3` and `@Aabc12345` in [text] into the content they point at. */
+    fun contextFor(text: String): String? {
+        val blocks = ArrayList<String>()
+        for (match in Regex("@P(\\d+)").findAll(text)) {
+            if (!document.isPdf) continue
+            val page = match.groupValues[1].toIntOrNull() ?: continue
+            val body = document.text(KiteLocation(0, (page - 1).coerceAtLeast(0)))
+            if (body.isNotBlank()) blocks += "【第 $page 页】\n" + body.take(600)
+        }
+        for (match in Regex("@C(\\d+)").findAll(text)) {
+            val chapter = match.groupValues[1].toIntOrNull() ?: continue
+            val body = document.text(KiteLocation((chapter - 1).coerceAtLeast(0), 0))
+            if (body.isNotBlank()) blocks += "【第 $chapter 章】\n" + body.take(600)
+        }
+        val annotations = runCatching { library.annotations(docId) }.getOrDefault(emptyList<Annotation>())
+        for (match in Regex("@A([0-9a-fA-F]{8})").findAll(text)) {
+            val key = match.groupValues[1]
+            val annotation = annotations.firstOrNull { it.id.startsWith(key) } ?: continue
+            val body = annotation.text.orEmpty()
+            if (body.isNotBlank()) blocks += "【第 ${annotation.page} 页标注】\n" + body.take(600)
+        }
+        return blocks.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
+    }
+
+    fun renameActive(title: String) {
+        val conversation = active ?: return
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        store.rename(docId, conversation.id, clean)
+        conversations = store.list(docId)
+        active = conversations.firstOrNull { it.id == conversation.id } ?: active
+    }
+
+    fun deleteActive() {
+        val conversation = active ?: return
+        store.delete(docId, conversation.id)
+        conversations = store.list(docId)
+        val next = conversations.firstOrNull() ?: store.create(docId, "新对话").also { conversations = store.list(docId) }
+        select(next)
+    }
+
     fun stop() {
         job?.cancel()
         job = null
@@ -135,6 +203,9 @@ class ChatController(
             tools = DocTools(document).definitions,
         )
         history.add(0, ChatMessage(role = "system", content = system))
+        contextFor(trimmed)?.let { referenced ->
+            history.add(1, ChatMessage(role = "system", content = "用户这次引用了以下内容：\n$referenced"))
+        }
 
         streaming = true
         streamedText = ""

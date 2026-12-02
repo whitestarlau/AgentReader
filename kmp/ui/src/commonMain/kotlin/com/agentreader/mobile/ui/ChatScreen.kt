@@ -1,5 +1,6 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +70,9 @@ fun ChatScreen(
     }
     var menuOpen by remember { mutableStateOf(false) }
     var exportOpen by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0
 
@@ -101,6 +107,26 @@ fun ChatScreen(
                         }
                     }
                     TextButton(onClick = { controller.newConversation() }) { Text("新建") }
+                    Box {
+                        TextButton(onClick = { overflowOpen = true }) { Text("…") }
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("重命名") },
+                                onClick = {
+                                    overflowOpen = false
+                                    renameDraft = controller.active?.title.orEmpty()
+                                    renameOpen = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("删除") },
+                                onClick = {
+                                    overflowOpen = false
+                                    controller.deleteActive()
+                                },
+                            )
+                        }
+                    }
                     Box {
                         TextButton(onClick = { menuOpen = true }) { Text("会话") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -139,6 +165,20 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
+            val mentionMatch = Regex("@([^@\\s]{0,24})$").find(draft)
+            if (mentionMatch != null) {
+                val items = controller.mentionItems(mentionMatch.groupValues[1])
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (item in items) {
+                        TextButton(onClick = {
+                            draft = draft.replaceRange(mentionMatch.range, item.token + " ")
+                        }) { Text(item.label) }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -164,6 +204,23 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (renameOpen) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text("重命名对话") },
+            text = {
+                OutlinedTextField(value = renameDraft, onValueChange = { renameDraft = it }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    controller.renameActive(renameDraft)
+                    renameOpen = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("取消") } },
+        )
     }
 }
 

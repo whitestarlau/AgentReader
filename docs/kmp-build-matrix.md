@@ -168,6 +168,8 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | Markdown 渲染 | ✅ 加粗/斜体/行内 code/代码块/列表/引用均按样式显示 |
 | 导出 Markdown | ✅ SAF 保存到 `Download/joss-10644-默认对话.md`，内容含 frontmatter、`## 你`、工具 `<details>` 与工具结果引用 |
 | 导出 HTML / JSON | 单测覆盖转义与结构；未逐一走 SAF |
+| 输入 `@P1` | ✅ 候选条出现「第 1 页」；选中后发送，假模型日志 `has_context=True`（system_len 1737） |
+| 会话重命名/删除 | 菜单可见；store 层有单测；UI 保存按钮在自动化里未点通，需手动确认 |
 | 勾选「同时同步原书」 | ✅ 远端出现 `books/{书名} [{docId}].{ext}`（3 本） |
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |

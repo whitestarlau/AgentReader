@@ -26,6 +26,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b"{}")
         messages = body.get("messages", [])
         has_tool_result = any(m.get("role") == "tool" for m in messages)
+        system = " ".join(m.get("content", "") for m in messages if m.get("role") == "system")
+        print("REQ has_context=%s system_len=%d" % ("引用" in system, len(system)), flush=True)
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
