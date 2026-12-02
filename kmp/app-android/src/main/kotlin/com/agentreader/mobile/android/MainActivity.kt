@@ -1,6 +1,7 @@
 package com.agentreader.mobile.android
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -8,7 +9,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.Library
@@ -18,8 +22,13 @@ import com.agentreader.mobile.ui.rememberReaderAppState
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+
+    /** A document handed over by "open with" / "share to", consumed once by the UI. */
+    private var incoming by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incoming = incomingDocument(intent)
 
         // Same on-disk library shape as the desktop app, rooted in the app's private files dir.
         val libraryRoot = File(filesDir, "library").absolutePath
@@ -33,20 +42,41 @@ class MainActivity : ComponentActivity() {
             ) { uri: Uri? ->
                 if (uri != null) importFromUri(context, uri, state)
             }
+            LaunchedEffect(incoming) {
+                val uri = incoming ?: return@LaunchedEffect
+                incoming = null
+                importFromUri(context, uri, state)
+            }
             AgentReaderApp(
                 state = state,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
             )
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incomingDocument(intent)?.let { incoming = it }
+    }
+}
+
+private fun incomingDocument(intent: Intent?): Uri? = when (intent?.action) {
+    Intent.ACTION_VIEW -> intent.data
+    Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    else -> null
 }
 
 private fun importFromUri(context: Context, uri: Uri, state: ReaderAppState) {
     val resolver = context.contentResolver
-    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        ?: uri.lastPathSegment
-        ?: "document.pdf"
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+    val name = displayName(context, uri) ?: uri.lastPathSegment ?: "document.pdf"
+    val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+        ?: return
     state.import(name, bytes)
+}
+
+private fun displayName(context: Context, uri: Uri): String? {
+    if (uri.scheme != "content") return uri.lastPathSegment
+    return context.contentResolver
+        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 }

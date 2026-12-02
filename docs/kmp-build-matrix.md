@@ -129,7 +129,16 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存进标注的 `textRange`，
 重排后由 `KiteHighlight(range=…)` 按文字重新定位；框选没有文字区间，仍按章节 + quads 还原。
 
-未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、真机长按划词、EPUB 重排后 `textRange` 的实测。
+### 用户入口：SAF 导入与 Open-with（M1 第五片）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 「导入」→ DocumentsUI → Downloads → `paper.pdf` | ✅ 导入并直接打开，标题 `paper`，`1 / 6` |
+| `ACTION_VIEW` + `content://media/external/file/20` + `--grant-read-uri-permission` | ✅ 导入并打开 `paper2`，`1 / 4` |
+| `ACTION_SEND`（分享进入） | 已接 `EXTRA_STREAM`，未自动化（与 VIEW 共用同一条读取路径） |
+| `file://` URI | ❌ 预期失败：API 29+ scoped storage 下直接读共享存储被拒；真实来源（文件管理器/下载）给的是 `content://`，已覆盖 |
+
+未覆盖：真机长按划词、EPUB 重排后 `textRange` 的实测、`ACTION_SEND` 自动化。
 
 ## 7. 下一步（按计划）
 
