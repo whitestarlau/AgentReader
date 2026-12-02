@@ -115,7 +115,21 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 | 页/章标签 | ✅ 修正 PDF 标注被标成「第 1 章」：PDF 写入时 `chapter=null` |
 | 删除 | ✅ `annotations.json` 回到 `[]` |
 
-未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB 标注、真机长按划词。
+### EPUB 阅读与标注（M1 第四片）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 引擎测试：内存生成的两章 EPUB | ✅ `chapterCount=2`、文本、搜索命中（chapter/pageInChapter）、outline 均通过 |
+| 导入 Standard Ebooks `summer.epub`（681 KB）并打开 | ✅ 标题页渲染，标签 `第 1 / 22 章` |
+| 左滑翻章 | ✅ `第 2 / 22 章`，`reader-chapter.json` 写入 `{"chapter":2}` |
+| 目录 | ✅ 真实章节名（Titlepage / Imprint / I / II / III…） |
+| 框选 | ✅ 标注写入 `chapter`、`pageInChapter`、`text`、`quads`，页面绘制正确 |
+| 杀进程后重开 | ✅ 回到第 2 章，标注仍在 |
+
+EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存进标注的 `textRange`，
+重排后由 `KiteHighlight(range=…)` 按文字重新定位；框选没有文字区间，仍按章节 + quads 还原。
+
+未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、真机长按划词、EPUB 重排后 `textRange` 的实测。
 
 ## 7. 下一步（按计划）
 

@@ -218,7 +218,7 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(pageLabel(view), style = MaterialTheme.typography.labelSmall)
+                        Text(pageLabel(view, doc), style = MaterialTheme.typography.labelSmall)
                     }
                 },
                 navigationIcon = {
@@ -397,7 +397,11 @@ private suspend fun scrollToOutline(view: KiteDocViewState, entry: OutlineEntry)
 }
 
 @Composable
-private fun pageLabel(view: KiteDocViewState): String {
+private fun pageLabel(view: KiteDocViewState, doc: LoadedDocument): String {
+    if (doc.isEpub) {
+        val chapter = view.currentLocation.chapter + 1
+        return "第 $chapter / ${doc.kite.chapterCount} 章"
+    }
     val page = view.currentPage + 1
     val total = view.knownPageCount
     return if (view.isComplete) "$page / $total" else "$page / ~$total"

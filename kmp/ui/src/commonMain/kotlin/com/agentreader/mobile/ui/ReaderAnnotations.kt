@@ -15,6 +15,7 @@ import io.github.yuroyami.kitepdf.compose.KitePageHit
 import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
+import io.github.yuroyami.kitepdf.core.KiteTextRange
 
 /** The one highlight colour the desktop app uses; `#rrggbbaa`. */
 const val HIGHLIGHT_COLOR_HEX: String = "#ffeb3b61"
@@ -49,6 +50,14 @@ fun LoadedDocument.toKiteHighlight(annotation: Annotation): KiteHighlight? {
         isPdf && annotation.page >= 1 -> KiteLocation(0, annotation.page - 1)
         !isPdf && chapter != null -> KiteLocation(chapter, pageInChapter)
         else -> return null
+    }
+    annotation.textRange?.let { encoded ->
+        val range = KiteTextRange.decode(encoded) ?: return@let
+        return KiteHighlight(
+            range = range,
+            color = parseHexColor(annotation.color),
+            id = annotation.id,
+        )
     }
     val page = runCatching { kite.page(location) }.getOrNull() ?: return null
     val quads = runCatching {
@@ -95,10 +104,15 @@ fun addHighlight(
         text = selection.text,
         color = HIGHLIGHT_COLOR_HEX,
     ) ?: return null
-    annotations += annotation
+    val withRange = if (document.isPdf) {
+        annotation
+    } else {
+        annotation.copy(textRange = view.textRangeOf(selection)?.encode())
+    }
+    annotations += withRange
     engine.library.saveAnnotations(document.meta.id, annotations.toList())
     view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
-    return annotation
+    return withRange
 }
 
 /**

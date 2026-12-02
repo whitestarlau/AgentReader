@@ -84,6 +84,12 @@ data class Annotation(
     val pageWidth: Double? = null,
     val pageHeight: Double? = null,
     val quads: List<Quad>? = null,
+    /**
+     * EPUB only: the selection as a reflow-proof `KiteTextRange` (`kiterange:1;...`), so a
+     * highlight follows its words when the font or page size changes. Null for PDFs and for
+     * rectangles, whose coordinates do not move.
+     */
+    val textRange: String? = null,
     // --- sync stamps written by the desktop app; preserved verbatim ---
     val updatedAt: Long? = null,
     val deviceId: String? = null,
