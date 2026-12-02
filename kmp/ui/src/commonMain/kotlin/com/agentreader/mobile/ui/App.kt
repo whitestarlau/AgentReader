@@ -54,6 +54,7 @@ import io.github.yuroyami.kitepdf.compose.KiteDocViewColors
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
 import io.github.yuroyami.kitepdf.compose.KitePageHit
 import io.github.yuroyami.kitepdf.compose.KiteSelectionMenu
+import io.github.yuroyami.kitepdf.compose.KiteSelectionMenuItem
 import io.github.yuroyami.kitepdf.compose.rememberKiteDocViewState
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlinx.coroutines.delay
@@ -76,6 +77,7 @@ fun AgentReaderApp(
     state: ReaderAppState,
     onPickFile: () -> Unit,
     syncController: SyncController? = null,
+    aiSettings: AiSettingsController? = null,
     aiConfig: () -> AiConfig? = { null },
 ) {
     MaterialTheme(
@@ -92,10 +94,15 @@ fun AgentReaderApp(
             var showSync by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize()) {
                 val doc = state.opened
-                if (showSync && syncController != null) {
-                    SyncScreen(controller = syncController, onBack = { showSync = false })
+                if (showSync && syncController != null && aiSettings != null) {
+                    SyncScreen(controller = syncController, ai = aiSettings, onBack = { showSync = false })
                 } else if (doc == null) {
-                    ShelfScreen(state, onPickFile, syncController != null) { showSync = true }
+                    ShelfScreen(
+                        state = state,
+                        onPickFile = onPickFile,
+                        hasSettings = syncController != null && aiSettings != null,
+                        onOpenSettings = { showSync = true },
+                    )
                 } else {
                     ReaderScreen(state, doc, aiConfig)
                 }
@@ -123,15 +130,15 @@ fun AgentReaderApp(
 private fun ShelfScreen(
     state: ReaderAppState,
     onPickFile: () -> Unit,
-    hasSync: Boolean,
-    onOpenSync: () -> Unit,
+    hasSettings: Boolean,
+    onOpenSettings: () -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("AgentReader") },
                 actions = {
-                    if (hasSync) TextButton(onClick = onOpenSync) { Text("同步") }
+                    if (hasSettings) TextButton(onClick = onOpenSettings) { Text("设置") }
                     TextButton(onClick = onPickFile) { Text("导入") }
                 },
             )
@@ -220,16 +227,15 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: (
     var panel by remember { mutableStateOf(ReaderPanel.None) }
     var rectMode by remember { mutableStateOf(false) }
     var showChat by remember { mutableStateOf(false) }
+    var quoteForChat by remember { mutableStateOf<String?>(null) }
     val chatController = remember(doc.meta.id) {
-        aiConfig()?.let { config ->
-            ChatController(
-                library = state.engine.library,
-                document = doc,
-                config = config,
-                scope = scope,
-                currentText = { doc.text(view.currentLocation) },
-            )
-        }
+        ChatController(
+            library = state.engine.library,
+            document = doc,
+            configProvider = aiConfig,
+            scope = scope,
+            currentText = { doc.text(view.currentLocation) },
+        )
     }
 
     LaunchedEffect(annotations.toList()) {
@@ -246,7 +252,12 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: (
     }
 
     if (showChat) {
-        ChatScreen(controller = chatController, onBack = { showChat = false })
+        ChatScreen(
+            controller = chatController,
+            onBack = { showChat = false },
+            initialDraft = quoteForChat,
+            onDraftConsumed = { quoteForChat = null },
+        )
         return
     }
 
@@ -298,7 +309,12 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: (
                 overlay = { overlayState ->
                     KiteSelectionMenu(
                         state = overlayState,
-                        items = emptyList(),
+                        items = listOf(
+                            KiteSelectionMenuItem("引用到对话") { selection ->
+                                quoteForChat = selection.text
+                                showChat = true
+                            },
+                        ),
                         highlightColors = listOf(defaultHighlightColor()),
                         onHighlightColorPicked = { selection, _ ->
                             addHighlight(doc, state.engine, annotations, view, selection)

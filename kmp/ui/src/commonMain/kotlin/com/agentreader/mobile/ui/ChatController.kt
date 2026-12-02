@@ -36,7 +36,8 @@ data class UiMessage(
 class ChatController(
     library: Library,
     private val document: LoadedDocument,
-    private val config: AiConfig,
+    /** Read on every send, so a settings change applies to the next message. */
+    private val configProvider: () -> AiConfig?,
     private val scope: CoroutineScope,
     private val currentText: () -> String?,
 ) {
@@ -96,6 +97,11 @@ class ChatController(
         val trimmed = text.trim()
         val conversation = active ?: return
         if (trimmed.isEmpty() || streaming) return
+        val config = configProvider()
+        if (config == null) {
+            error = "还没有配置 AI 接口（设置 → AI 对话）"
+            return
+        }
         error = null
         val now = currentTimeMillis()
         store.append(docId, conversation.id, StoredMessage(id = newUuid(), timestamp = now, role = "user", content = trimmed))

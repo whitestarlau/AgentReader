@@ -162,6 +162,9 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | `tools/mock-llm.py` 假模型 | ✅ SSE 先要 `read_page(1)`，拿到工具结果后流式回答 |
 | 阅读页「对话」→ 发 `hi` | ✅ 流式回答引用第 1 页原文；工具行显示「调用/完成 read_page」 |
 | 会话落盘 | ✅ `conversations.json` + `chats/{id}.jsonl`（user / assistant(toolCalls) / tool / assistant） |
+| 设置页 AI 分区 | ✅ 回填 baseUrl/model/key（掩码）/协议；「保存 AI 设置」写回 settings.json |
+| 同一会话连发两条 | ✅ `hi`、`hi2` 都进入同一 JSONL，回答续在原会话 |
+| 选区「引用到对话」 | 代码已接（菜单项 + 草稿前缀）；adb 合成不了长按选区，未手动验证 |
 | 勾选「同时同步原书」 | ✅ 远端出现 `books/{书名} [{docId}].{ext}`（3 本） |
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |

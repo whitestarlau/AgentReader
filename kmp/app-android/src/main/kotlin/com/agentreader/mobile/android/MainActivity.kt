@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
                 state = state,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
                 syncController = syncController,
+                aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile),
                 aiConfig = aiConfig,
             )
         }

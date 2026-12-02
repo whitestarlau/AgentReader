@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 /** Minimal WebDAV setup + sync run. Presets and conflict resolution come later. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
+fun SyncScreen(controller: SyncController, ai: AiSettingsController, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val config = remember { controller.config() }
     var endpoint by remember { mutableStateOf(config.endpoint) }
@@ -43,7 +43,7 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("云同步") },
+                title = { Text("设置") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
             )
         },
@@ -52,7 +52,38 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("WebDAV", style = MaterialTheme.typography.titleMedium)
+            Text("AI 对话", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = ai.baseUrl,
+                onValueChange = { ai.baseUrl = it },
+                label = { Text("接口地址（OpenAI 兼容 / Anthropic）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = ai.model,
+                onValueChange = { ai.model = it },
+                label = { Text("模型") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = ai.apiKey,
+                onValueChange = { ai.apiKey = it },
+                label = { Text("API Key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = ai.api,
+                onValueChange = { ai.api = it },
+                label = { Text("协议（openai / anthropic）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(onClick = { ai.save() }) { Text("保存 AI 设置") }
+            Text("云同步", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = endpoint,
                 onValueChange = { endpoint = it },

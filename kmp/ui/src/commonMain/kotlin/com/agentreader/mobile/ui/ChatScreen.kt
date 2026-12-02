@@ -35,7 +35,12 @@ import androidx.compose.ui.unit.dp
 /** The chat panel: transcript, streaming text and one input row. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(controller: ChatController?, onBack: () -> Unit) {
+fun ChatScreen(
+    controller: ChatController?,
+    onBack: () -> Unit,
+    initialDraft: String? = null,
+    onDraftConsumed: () -> Unit = {},
+) {
     if (controller == null) {
         Scaffold(
             topBar = {
@@ -53,6 +58,12 @@ fun ChatScreen(controller: ChatController?, onBack: () -> Unit) {
     }
 
     var draft by remember { mutableStateOf("") }
+    LaunchedEffect(initialDraft) {
+        if (!initialDraft.isNullOrBlank()) {
+            draft = "【引用原文】\n" + initialDraft + "\n\n"
+            onDraftConsumed()
+        }
+    }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0

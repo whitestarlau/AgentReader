@@ -67,6 +67,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
     AgentReaderApp(
         state = state,
         syncController = syncController,
+        aiSettings = AiSettingsController(settingsFile),
         aiConfig = aiConfig,
         onPickFile = {
             scope.launch {
