@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,7 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
     var user by remember { mutableStateOf(config.user) }
     var password by remember { mutableStateOf(config.password) }
     var root by remember { mutableStateOf(config.root) }
+    var books by remember { mutableStateOf(config.books) }
 
     Scaffold(
         topBar = {
@@ -80,8 +82,12 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = books, onCheckedChange = { books = it })
+                Text("同时同步原书（占用云盘空间）")
+            }
             Button(
-                onClick = { scope.launch { controller.sync(endpoint, user, password, root) } },
+                onClick = { scope.launch { controller.sync(endpoint, user, password, root, books) } },
                 enabled = controller.state !is SyncUiState.Running && endpoint.isNotBlank(),
             ) {
                 Text("开始同步")
@@ -89,7 +95,7 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
 
             when (val state = controller.state) {
                 SyncUiState.Idle -> Text(
-                    "填写地址后同步：设置、标注、阅读进度与会话都会合并，原书按需上传。",
+                    "填写地址后同步：设置、标注、阅读进度与会话都会合并；原书可选上传。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 SyncUiState.Running -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,11 +104,24 @@ fun SyncScreen(controller: SyncController, onBack: () -> Unit) {
                 }
                 is SyncUiState.Done -> {
                     Text("推送 ${state.pushed} 本 · 拉取 ${state.pulled} 本 · 删除 ${state.deleted} 本")
-                    if (state.conflicts.isNotEmpty()) {
-                        Text("冲突 ${state.conflicts.size} 条：", style = MaterialTheme.typography.titleSmall)
-                        for (conflict in state.conflicts.take(20)) {
-                            Text("· $conflict", style = MaterialTheme.typography.bodySmall)
+                    for (conflict in state.settingsConflicts.take(10)) {
+                        Text(
+                            "设置 ${conflict.key}：本机 ${conflict.local ?: "（无）"} / 远端 ${conflict.remote ?: "（无）"}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                controller.resolveSetting(conflict, keepLocal = true)
+                                scope.launch { controller.sync(endpoint, user, password, root, books) }
+                            }) { Text("保留本机") }
+                            TextButton(onClick = {
+                                controller.resolveSetting(conflict, keepLocal = false)
+                                scope.launch { controller.sync(endpoint, user, password, root, books) }
+                            }) { Text("保留远端") }
                         }
+                    }
+                    for (conflict in state.docConflicts.take(20)) {
+                        Text("· $conflict", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 is SyncUiState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)

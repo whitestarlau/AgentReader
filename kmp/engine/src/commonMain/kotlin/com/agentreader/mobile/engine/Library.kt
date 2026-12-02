@@ -72,6 +72,19 @@ class Library(
         return runCatching { fs.read(original) { readByteArray() } }.getOrNull()
     }
 
+    /** Whether the original file is on this device (a cloud-only book has notes but no bytes). */
+    fun hasOriginal(id: String): Boolean = originalFile(id) != null
+
+    /** Writes the original file back, replacing any previous extension (book download). */
+    fun writeOriginal(id: String, bytes: ByteArray, ext: String) {
+        val dir = docDir(id)
+        if (!fs.exists(dir)) return
+        fs.list(dir)
+            .filter { it.name.startsWith("original.") }
+            .forEach { fs.delete(it, mustExist = false) }
+        fs.write(dir / "original.$ext") { write(bytes) }
+    }
+
     fun originalFile(id: String): Path? {
         val dir = docDir(id)
         if (!fs.exists(dir)) return null

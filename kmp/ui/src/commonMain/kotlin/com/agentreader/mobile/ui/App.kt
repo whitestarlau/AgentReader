@@ -84,6 +84,9 @@ fun AgentReaderApp(
         ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            LaunchedEffect(state, syncController) {
+                state.downloader = syncController?.let { controller -> { id -> controller.downloadOriginal(id) } }
+            }
             var showSync by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize()) {
                 val doc = state.opened
@@ -142,6 +145,7 @@ private fun ShelfScreen(
                 items(state.docs, key = { it.id }) { meta ->
                     DocRow(
                         meta = meta,
+                        cloudOnly = !state.engine.library.hasOriginal(meta.id),
                         onOpen = { state.open(meta.id) },
                         onDelete = { state.remove(meta.id) },
                     )
@@ -170,7 +174,7 @@ private fun EmptyShelf(modifier: Modifier, onPickFile: () -> Unit) {
 }
 
 @Composable
-private fun DocRow(meta: DocMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun DocRow(meta: DocMeta, cloudOnly: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val progress = when {
         meta.unit == "chapter" && meta.chapter != null && meta.chapter!! > 0 -> "第 ${meta.chapter} 章"
         meta.lastPage != null && meta.lastPage!! > 0 -> {
@@ -184,7 +188,11 @@ private fun DocRow(meta: DocMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
             Text(meta.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         supportingContent = {
-            Text("${meta.ext?.uppercase() ?: "文档"} · $progress", maxLines = 1)
+            Text(
+                (if (cloudOnly) "云端原书 · 点开时下载 · " else "") +
+                    "${meta.ext?.uppercase() ?: "文档"} · $progress",
+                maxLines = 1,
+            )
         },
         trailingContent = {
             TextButton(onClick = onDelete) { Text("删除") }

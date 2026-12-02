@@ -11,6 +11,7 @@ data class SettingsState(
     val tombstones: Map<String, Stamp> = emptyMap(),
 )
 
+@Serializable
 data class SettingsConflict(
     val key: String,
     /** `both-changed` or `delete-vs-modify`. */

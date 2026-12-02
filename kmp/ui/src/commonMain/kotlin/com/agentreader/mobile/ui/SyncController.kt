@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.newUuid
+import com.agentreader.mobile.sync.BookTransfer
 import com.agentreader.mobile.sync.DocPort
 import com.agentreader.mobile.sync.HlcClock
 import com.agentreader.mobile.sync.SettingsFile
@@ -20,12 +21,20 @@ sealed interface SyncUiState {
         val pushed: Int,
         val pulled: Int,
         val deleted: Int,
-        val conflicts: List<String>,
+        val settingsConflicts: List<com.agentreader.mobile.sync.SettingsConflict>,
+        val docConflicts: List<String>,
+        val booksUploaded: Boolean,
     ) : SyncUiState
     data class Failed(val message: String) : SyncUiState
 }
 
-data class SyncConfig(val endpoint: String, val user: String, val password: String, val root: String)
+data class SyncConfig(
+    val endpoint: String,
+    val user: String,
+    val password: String,
+    val root: String,
+    val books: Boolean,
+)
 
 /**
  * Owns the sync run for the app: reads/writes the connection settings, builds the WebDAV engine
@@ -46,10 +55,11 @@ class SyncController(
             user = values["syncUser"].orEmpty(),
             password = values["syncPassword"].orEmpty(),
             root = values["syncRoot"].orEmpty().ifEmpty { "AgentReader" },
+            books = values["syncBooks"] == "1",
         )
     }
 
-    suspend fun sync(endpoint: String, user: String, password: String, root: String) {
+    suspend fun sync(endpoint: String, user: String, password: String, root: String, books: Boolean) {
         state = SyncUiState.Running
         try {
             val values = settings.readValues().toMutableMap()
@@ -57,6 +67,7 @@ class SyncController(
             values["syncUser"] = user
             values["syncPassword"] = password
             values["syncRoot"] = root.trim().ifEmpty { "AgentReader" }
+            values["syncBooks"] = if (books) "1" else "0"
             val deviceId = values["syncDeviceId"] ?: newUuid()
             values["syncDeviceId"] = deviceId
             settings.writeValues(values)
@@ -74,19 +85,47 @@ class SyncController(
                 settings = settings,
                 store = store,
                 clock = HlcClock(deviceId),
+                uploadBooks = books,
             )
             val report = engine.sync()
-            val conflicts = buildList {
-                for (conflict in report.settingsConflicts) add("设置 ${conflict.key}：${conflict.reason}")
-                for (conflict in report.docConflicts) add("${conflict.kind.name.lowercase()} ${conflict.key.take(8)}")
-            }
-            state = SyncUiState.Done(report.pushedDocs, report.pulledDocs, report.deletedDocs, conflicts)
+            val docConflicts = report.docConflicts.map { "${it.kind.name.lowercase()} ${it.key.take(8)}" }
+            state = SyncUiState.Done(
+                pushed = report.pushedDocs,
+                pulled = report.pulledDocs,
+                deleted = report.deletedDocs,
+                settingsConflicts = report.settingsConflicts,
+                docConflicts = docConflicts,
+                booksUploaded = books,
+            )
         } catch (t: Throwable) {
             state = SyncUiState.Failed(t.message ?: "同步失败")
         }
     }
 
     fun reset() {
+        state = SyncUiState.Idle
+    }
+
+    /** Pulls a cloud-only original; called before opening a book whose bytes are missing. */
+    suspend fun downloadOriginal(docId: String): Boolean {
+        val config = config()
+        if (config.endpoint.isBlank()) return false
+        return runCatching {
+            BookTransfer(createWebDavBackend(config.endpoint + "/", config.root, config.user, config.password), library)
+                .download(docId)
+        }.getOrDefault(false)
+    }
+
+    /** Applies the user's choice for one settings conflict, stamped now, so the next sync keeps it. */
+    fun resolveSetting(conflict: com.agentreader.mobile.sync.SettingsConflict, keepLocal: Boolean) {
+        val chosen = if (keepLocal) conflict.local else conflict.remote
+        val values = settings.readValues().toMutableMap()
+        val stamps = settings.readStamps().toMutableMap()
+        if (chosen == null) values.remove(conflict.key) else values[conflict.key] = chosen
+        val deviceId = values["syncDeviceId"] ?: "local"
+        stamps[conflict.key] = HlcClock(deviceId).next()
+        settings.writeValues(values)
+        settings.writeStamps(stamps)
         state = SyncUiState.Idle
     }
 }

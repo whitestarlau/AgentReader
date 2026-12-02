@@ -34,6 +34,9 @@ class ReaderAppState(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** Downloads a cloud-only original before opening; provided by the sync layer. */
+    var downloader: (suspend (String) -> Boolean)? = null
+
     fun refresh() {
         docs = engine.list()
     }
@@ -57,7 +60,17 @@ class ReaderAppState(
         scope.launch {
             busy = true
             error = null
-            runCatching { withContext(Dispatchers.Default) { engine.open(id) } }
+            runCatching {
+                val first = runCatching { withContext(Dispatchers.Default) { engine.open(id) } }
+                first.getOrElse { failure ->
+                    val missingOriginal = failure is DocumentOpenException &&
+                        failure.message?.contains("Missing original", ignoreCase = true) == true
+                    if (!missingOriginal) throw failure
+                    val downloaded = downloader?.invoke(id) ?: false
+                    if (!downloaded) throw failure
+                    withContext(Dispatchers.Default) { engine.open(id) }
+                }
+            }
                 .onSuccess { doc ->
                     opened?.close()
                     opened = doc

@@ -141,6 +141,17 @@ class SyncStore(
         }.toMap(mutableMapOf())
     }
 
+    fun writeSettingsConflicts(conflicts: List<SettingsConflict>) {
+        write(root / "conflicts.json", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SettingsConflict.serializer()), conflicts))
+    }
+
+    fun readSettingsConflicts(): List<SettingsConflict> {
+        val element = read(root / "conflicts.json") ?: return emptyList()
+        return runCatching {
+            json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(SettingsConflict.serializer()), element)
+        }.getOrDefault(emptyList())
+    }
+
     fun writeTombstones(map: Map<String, Stamp>) {
         write(root / "tombstones.json", buildJsonObject { map.forEach { (k, v) -> put(k, buildJsonObject { put("at", v.at); put("dev", v.dev) }) } })
     }
@@ -170,6 +181,8 @@ class SyncEngine(
     private val settings: SettingsFile,
     private val store: SyncStore,
     private val clock: HlcClock,
+    /** Upload the original files too; off by default, like the desktop app. */
+    private val uploadBooks: Boolean = false,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -178,6 +191,7 @@ class SyncEngine(
     suspend fun sync(): SyncReport {
         requests = 0
         val settingsConflicts = syncSettings()
+        store.writeSettingsConflicts(settingsConflicts)
         val docResult = syncDocs()
         return SyncReport(
             requests = requests,
@@ -306,6 +320,9 @@ class SyncEngine(
             val etag = backend.put("state/$docId.json", body, ifMatch = entry?.etag).also { requests++ }
             if (etag != null) index[docId] = etag
             else if (entry != null) index[docId] = entry.etag ?: ""
+            if (uploadBooks && library.hasOriginal(docId)) {
+                runCatching { BookTransfer(backend, library).upload(docId) }.also { requests++ }
+            }
             pushed++
             if (base == null) pulled++
         }

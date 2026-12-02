@@ -676,4 +676,5 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M6 起步**：`:sync` 移植桌面端的 HLC 时钟、设置 key 级合并、书库记录级合并（标注/会话/消息/位置/章节）、净化规则与墓碑判定；`DocPort` 完成 `doc.json/annotations/conversations/chats/reader-chapter` 与同步体的双向映射。24 项单测全绿。 |
 | 2026-12-02 | **M6 WebDAV**：Ktor 客户端（预检 Basic、Depth:1、条件写、MOVE），手写 multistatus 解析（命名空间/实体/百分号解码），自条目过滤与 ETag 归一化，状态码分类。MockEngine 单测覆盖 PROPFIND/PUT/404/401/MKCOL 405。 |
 | 2026-12-02 | **M6 同步引擎**：`SyncEngine` 完成设置与书库的 pull→merge→写回→push，含基线、etag 索引、墓碑传播与远端独有书的笔记拉取。双设备 + 共享内存后端的端到端测试覆盖：设置/标注传播、双端改同一条标注的冲突、删书传播、设置冲突。36 项单测全绿。 |
-| 2026-12-02 | **M6 接入 Android**：设置页新增「云同步」（地址/账号/应用密码/目录），`SyncController` 保存配置并跑同步；`tools/dav-server.py` 起本地 WebDAV，模拟器实测 4 本书推送、二次同步幂等（推送 4 / 拉取 0）、删书后远端墓碑与 state 删除。debug 包放行明文 HTTP，release 不放行。原书上传/下载与冲突面板未做。 |
+| 2026-12-02 | **M6 接入 Android**：设置页新增「云同步」（地址/账号/应用密码/目录），`SyncController` 保存配置并跑同步；`tools/dav-server.py` 起本地 WebDAV，模拟器实测 4 本书推送、二次同步幂等（推送 4 / 拉取 0）、删书后远端墓碑与 state 删除。debug 包放行明文 HTTP，release 不放行。 |
+| 2026-12-02 | **M6 收尾**：原书按需上传/下载（`books/{书名} [{docId}].{ext}`，下载校验 sha256 前缀）、书架「云端原书」标记与点开自动下载、设置冲突面板（保留本机/保留远端，重发戳后重同步）。模拟器实测：书籍上传、删本地原书后从远端下载并在第 4 页打开。 |
