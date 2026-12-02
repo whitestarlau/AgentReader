@@ -674,4 +674,5 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M1 第五片**：SAF 导入端到端（DocumentsUI 选文件）与 Open-with（`ACTION_VIEW`/`ACTION_SEND`，`content://` + 读授权）跑通；应用清单补了 VIEW/SEND 过滤器与 singleTop。 |
 | 2026-12-02 | **M2 起步**：iOS 宿主（SwiftUI + `AgentReaderKit.framework`）、iOS 文档选择器（`UIDocumentPickerViewController`）、Xcode 工程与静态 framework 链接。Swift 接口 typecheck 通过；本机缺 iOS 平台运行时，未能启动模拟器。 |
 | 2026-12-02 | **M6 起步**：`:sync` 移植桌面端的 HLC 时钟、设置 key 级合并、书库记录级合并（标注/会话/消息/位置/章节）、净化规则与墓碑判定；`DocPort` 完成 `doc.json/annotations/conversations/chats/reader-chapter` 与同步体的双向映射。24 项单测全绿。 |
-| 2026-12-02 | **M6 WebDAV**：Ktor 客户端（预检 Basic、Depth:1、条件写、MOVE），手写 multistatus 解析（命名空间/实体/百分号解码），自条目过滤与 ETag 归一化，状态码分类。MockEngine 单测覆盖 PROPFIND/PUT/404/401/MKCOL 405。32 项单测全绿。同步引擎与 UI 未做。 |
+| 2026-12-02 | **M6 WebDAV**：Ktor 客户端（预检 Basic、Depth:1、条件写、MOVE），手写 multistatus 解析（命名空间/实体/百分号解码），自条目过滤与 ETag 归一化，状态码分类。MockEngine 单测覆盖 PROPFIND/PUT/404/401/MKCOL 405。 |
+| 2026-12-02 | **M6 同步引擎**：`SyncEngine` 完成设置与书库的 pull→merge→写回→push，含基线、etag 索引、墓碑传播与远端独有书的笔记拉取。双设备 + 共享内存后端的端到端测试覆盖：设置/标注传播、双端改同一条标注的冲突、删书传播、设置冲突。36 项单测全绿。 |

@@ -13,7 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPath
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -183,7 +183,7 @@ class WebDavBackend(
 }
 
 private suspend fun HttpResponse.readBytes(): ByteArray =
-    bodyAsChannel().readRemaining().readByteArray()
+    bodyAsChannel().readBuffer().readByteArray()
 
 @Suppress("unused")
 private fun statusName(code: Int): String = HttpStatusCode.fromValue(code).description
