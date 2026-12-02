@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agentreader.mobile.ai.AiConfig
 import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.DocMeta
 import com.agentreader.mobile.engine.LoadedDocument
@@ -75,6 +76,7 @@ fun AgentReaderApp(
     state: ReaderAppState,
     onPickFile: () -> Unit,
     syncController: SyncController? = null,
+    aiConfig: () -> AiConfig? = { null },
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -95,7 +97,7 @@ fun AgentReaderApp(
                 } else if (doc == null) {
                     ShelfScreen(state, onPickFile, syncController != null) { showSync = true }
                 } else {
-                    ReaderScreen(state, doc)
+                    ReaderScreen(state, doc, aiConfig)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -203,7 +205,7 @@ private fun DocRow(meta: DocMeta, cloudOnly: Boolean, onOpen: () -> Unit, onDele
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
+private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: () -> AiConfig?) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
     val scope = rememberCoroutineScope()
@@ -217,6 +219,18 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
     }
     var panel by remember { mutableStateOf(ReaderPanel.None) }
     var rectMode by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(false) }
+    val chatController = remember(doc.meta.id) {
+        aiConfig()?.let { config ->
+            ChatController(
+                library = state.engine.library,
+                document = doc,
+                config = config,
+                scope = scope,
+                currentText = { doc.text(view.currentLocation) },
+            )
+        }
+    }
 
     LaunchedEffect(annotations.toList()) {
         view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
@@ -229,6 +243,11 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
                 state.saveProgress(doc, view.currentBookmark())
             }
         }
+    }
+
+    if (showChat) {
+        ChatScreen(controller = chatController, onBack = { showChat = false })
+        return
     }
 
     Scaffold(
@@ -260,6 +279,7 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
                     TextButton(onClick = { panel = ReaderPanel.None; rectMode = !rectMode }) {
                         Text(if (rectMode) "退出框选" else "框选")
                     }
+                    TextButton(onClick = { showChat = true }) { Text("对话") }
                 },
             )
         },

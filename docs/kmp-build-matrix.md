@@ -159,6 +159,9 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | 第二次同步 | ✅ 推送 4 / 拉取 0，远端无重复文件 |
 | 删一本书后再同步 | ✅ 推送 3 / 删除 1，远端出现 `deleted/{docId}.json` 且对应 `state/{docId}.json` 消失 |
 | 明文 HTTP | debug 包用 `src/debug/AndroidManifest.xml` 放行；release 保持默认禁止 |
+| `tools/mock-llm.py` 假模型 | ✅ SSE 先要 `read_page(1)`，拿到工具结果后流式回答 |
+| 阅读页「对话」→ 发 `hi` | ✅ 流式回答引用第 1 页原文；工具行显示「调用/完成 read_page」 |
+| 会话落盘 | ✅ `conversations.json` + `chats/{id}.jsonl`（user / assistant(toolCalls) / tool / assistant） |
 | 勾选「同时同步原书」 | ✅ 远端出现 `books/{书名} [{docId}].{ext}`（3 本） |
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |

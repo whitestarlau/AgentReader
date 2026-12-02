@@ -31,6 +31,7 @@ kotlin {
             // The composables take engine types (LoadedDocument / DocumentEngine) in their API.
             api(project(":engine"))
             api(project(":sync"))
+            api(project(":ai"))
             api(compose.runtime)
             api(compose.foundation)
             api(compose.material3)

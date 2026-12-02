@@ -38,11 +38,26 @@ class MainActivity : ComponentActivity() {
         val engine = DocumentEngine(Library(libraryRoot))
 
         val base = filesDir.absolutePath
+        val settingsFile = SettingsFile("$base/settings.json", "$base/settings-stamps.json")
         val syncController = SyncController(
             library = engine.library,
-            settings = SettingsFile("$base/settings.json", "$base/settings-stamps.json"),
+            settings = settingsFile,
             store = SyncStore("$base/sync"),
         )
+        val aiConfig: () -> com.agentreader.mobile.ai.AiConfig? = {
+            val values = settingsFile.readValues()
+            val url = values["aiBaseUrl"].orEmpty()
+            if (url.isBlank()) {
+                null
+            } else {
+                com.agentreader.mobile.ai.AiConfig(
+                    baseUrl = url,
+                    apiKey = values["aiApiKey"].orEmpty(),
+                    model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
+                    api = values["aiApi"].orEmpty().ifEmpty { "openai" },
+                )
+            }
+        }
 
         setContent {
             val state = rememberReaderAppState(engine)
@@ -61,6 +76,7 @@ class MainActivity : ComponentActivity() {
                 state = state,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
                 syncController = syncController,
+                aiConfig = aiConfig,
             )
         }
     }

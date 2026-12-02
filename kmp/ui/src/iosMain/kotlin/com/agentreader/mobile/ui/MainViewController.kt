@@ -50,12 +50,24 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
             store = SyncStore("$base/sync"),
         )
     }
+    val settingsFile = remember { SettingsFile("${documentsLibraryPath().removeSuffix("/library")}/settings.json", "${documentsLibraryPath().removeSuffix("/library")}/settings-stamps.json") }
+    val aiConfig: () -> com.agentreader.mobile.ai.AiConfig? = {
+        val values = settingsFile.readValues()
+        val url = values["aiBaseUrl"].orEmpty()
+        if (url.isBlank()) null else com.agentreader.mobile.ai.AiConfig(
+            baseUrl = url,
+            apiKey = values["aiApiKey"].orEmpty(),
+            model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
+            api = values["aiApi"].orEmpty().ifEmpty { "openai" },
+        )
+    }
     val state = rememberReaderAppState(engine)
     val scope = rememberCoroutineScope()
     val picker = remember { IosDocumentPicker() }
     AgentReaderApp(
         state = state,
         syncController = syncController,
+        aiConfig = aiConfig,
         onPickFile = {
             scope.launch {
                 picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }

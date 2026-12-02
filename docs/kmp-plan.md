@@ -678,3 +678,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M6 同步引擎**：`SyncEngine` 完成设置与书库的 pull→merge→写回→push，含基线、etag 索引、墓碑传播与远端独有书的笔记拉取。双设备 + 共享内存后端的端到端测试覆盖：设置/标注传播、双端改同一条标注的冲突、删书传播、设置冲突。36 项单测全绿。 |
 | 2026-12-02 | **M6 接入 Android**：设置页新增「云同步」（地址/账号/应用密码/目录），`SyncController` 保存配置并跑同步；`tools/dav-server.py` 起本地 WebDAV，模拟器实测 4 本书推送、二次同步幂等（推送 4 / 拉取 0）、删书后远端墓碑与 state 删除。debug 包放行明文 HTTP，release 不放行。 |
 | 2026-12-02 | **M6 收尾**：原书按需上传/下载（`books/{书名} [{docId}].{ext}`，下载校验 sha256 前缀）、书架「云端原书」标记与点开自动下载、设置冲突面板（保留本机/保留远端，重发戳后重同步）。模拟器实测：书籍上传、删本地原书后从远端下载并在第 4 页打开。 |
+| 2026-12-02 | **M3 起步**：`:ai` 内核——OpenAI 兼容与 Anthropic 流式（SSE、tool_calls、usage）、工具循环（最多 8 轮）、文档工具（info/read_page/read_chapter/search_document/locate_text）、会话 `conversations.json` + JSONL；阅读页聊天界面（流式、工具状态、会话切换/新建）。模拟器用假模型验证「提问 → 调用 read_page → 引用页文作答」。 |

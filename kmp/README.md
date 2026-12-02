@@ -12,6 +12,7 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:app-android` | ✅ debug APK | 宿主 + SAF 导入 + Open-with |
 | `:app-ios` | ✅ 工程 + Swift 宿主 | SwiftUI 包一层 `MainViewController()`；iOS 平台运行时需本机安装 |
 | `:sync` | ✅ 逻辑 + WebDAV + 引擎 | HLC 时钟、三方合并、墓碑、`DocPort`、WebDAV 客户端、`SyncEngine`；Android 设置页有最小同步入口 |
+| `:ai` | ✅ 内核 + 聊天页 | OpenAI 兼容/Anthropic 流式、工具循环、文档工具、会话 JSONL；阅读页有聊天界面 |
 | `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
@@ -48,6 +49,7 @@ export KONAN_DATA_DIR="$PWD/.konan"
 
 ```bash
 DAV_ROOT=/tmp/agentreader-dav python3 tools/dav-server.py   # http://127.0.0.1:8080
+python3 tools/mock-llm.py                                   # http://127.0.0.1:8081/v1（聊天假模型）
 # Android 模拟器里填 http://10.0.2.2:8080，同步目录 AgentReader
 ```
 
