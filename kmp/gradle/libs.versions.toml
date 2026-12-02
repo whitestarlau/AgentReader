@@ -7,6 +7,7 @@ kitepdf = "0.14.0"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 okio = "3.18.2"
+ktor = "3.6.2"
 activityCompose = "1.13.0"
 compileSdk = "36"
 targetSdk = "36"
@@ -19,6 +20,11 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 
 kitepdf = { module = "io.github.yuroyami:kitepdf", version.ref = "kitepdf" }
 kitepdf-native-renderer = { module = "io.github.yuroyami:kitepdf-native-renderer", version.ref = "kitepdf" }
