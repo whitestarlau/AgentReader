@@ -140,6 +140,16 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 
 未覆盖：真机长按划词、EPUB 重排后 `textRange` 的实测、`ACTION_SEND` 自动化。
 
+### iOS 宿主（M2 起步）
+
+| 项 | 结果 |
+| --- | --- |
+| `:ui:linkDebugFrameworkIosSimulatorArm64` | ✅ 产出 `AgentReaderKit.framework`（含 `MainViewControllerKt.MainViewController()`） |
+| Swift 宿主 typecheck（`swiftc -typecheck`，模拟器 SDK） | ✅ `import AgentReaderKit` 与调用点通过，仅 Kotlin 头文件的 Swift 名称告警 |
+| `xcodebuild` 完整构建 | ⛔ 本机未安装 iOS 18.5 平台运行时（`simctl` 无设备），且沙箱禁止 clang 写 `/var/folders/.../org.llvm.clang` 模块缓存；需在装好 iOS 平台、可写用户缓存的机器上跑 `app-ios` 工程 |
+
+结论：Kotlin↔Swift 的接口与工程结构已就位，运行验证受本机环境限制（不是代码问题）。
+
 ## 7. 下一步（按计划）
 
 1. 真机/模拟器跑一次 APK：书架 → 导入 PDF → 翻页 → 返回（本机无连接设备，未验证）。

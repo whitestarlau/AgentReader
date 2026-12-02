@@ -9,7 +9,8 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | --- | --- | --- |
 | `:engine` | ✅ 三端编译 | KitePDF 门面、Library（桌面同款书库）、标注/进度、封面/栅格 |
 | `:ui` | ✅ 书架 + 阅读器骨架 | Compose Multiplatform 界面，`KiteDocView` 阅读 PDF/EPUB |
-| `:app-android` | ✅ debug APK | 宿主 + SAF 导入（书架 → 阅读 → 返回） |
+| `:app-android` | ✅ debug APK | 宿主 + SAF 导入 + Open-with |
+| `:app-ios` | ✅ 工程 + Swift 宿主 | SwiftUI 包一层 `MainViewController()`；iOS 平台运行时需本机安装 |
 | `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
@@ -39,3 +40,24 @@ export KONAN_DATA_DIR="$PWD/.konan"
 - 书库格式与桌面版一致（`library/{docId}/doc.json`、`annotations.json`、`chats/*.jsonl` 等），不转换。
 - `docId = sha256(原始字节) 前 16 位十六进制`，与桌面版相同。
 - 写 JSON 时保留未知字段与 `updatedAt`/`deviceId` 同步戳。
+
+## iOS
+
+1. 先构建 framework（`AgentReaderKit`，静态）：
+
+```bash
+./gradlew :ui:linkDebugFrameworkIosSimulatorArm64
+```
+
+2. 打开 `app-ios/AgentReader.xcodeproj`，或命令行构建：
+
+```bash
+cd app-ios
+xcodebuild -project AgentReader.xcodeproj -scheme AgentReader \
+  -configuration Debug -derivedDataPath .build/dd \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+需要本机装好 iOS 平台（Xcode → Settings → Components，或 `xcodebuild -downloadPlatform iOS`）。
+工程里 framework 的搜索路径指向 `../ui/build/bin/iosSimulatorArm64/debugFramework`；
+真机编译时改成 `iosArm64` 的对应目录并配签名。

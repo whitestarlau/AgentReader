@@ -672,3 +672,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M1 第三片**：矩形框选（`hitTestDisplay` + 透明拖拽层，框内文字用 `textInRect` 引用）、标注列表面板（跳转/删除）。PDF 标注不再写 `chapter=0`。`annotations.json` 与桌面 schema 保持一致。 |
 | 2026-12-02 | **M1 第四片**：EPUB 阅读（章节标签、翻章、目录、恢复）与标注（`textRange` 锚点 + 章节/quads 兜底）；引擎新增内存 EPUB 夹具测试。模拟器用 Standard Ebooks 真书验证。 |
 | 2026-12-02 | **M1 第五片**：SAF 导入端到端（DocumentsUI 选文件）与 Open-with（`ACTION_VIEW`/`ACTION_SEND`，`content://` + 读授权）跑通；应用清单补了 VIEW/SEND 过滤器与 singleTop。 |
+| 2026-12-02 | **M2 起步**：iOS 宿主（SwiftUI + `AgentReaderKit.framework`）、iOS 文档选择器（`UIDocumentPickerViewController`）、Xcode 工程与静态 framework 链接。Swift 接口 typecheck 通过；本机缺 iOS 平台运行时，未能启动模拟器。 |

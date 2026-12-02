@@ -1,0 +1,144 @@
+package com.agentreader.mobile.ui
+
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.window.ComposeUIViewController
+import com.agentreader.mobile.engine.DocumentEngine
+import com.agentreader.mobile.engine.Library
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.Foundation.NSData
+import platform.Foundation.NSDocumentDirectory
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSURL
+import platform.Foundation.NSUserDomainMask
+import platform.Foundation.dataWithContentsOfURL
+import platform.UIKit.UIApplication
+import platform.UIKit.UIDocumentPickerDelegateProtocol
+import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UniformTypeIdentifiers.UTTypeEPUB
+import platform.UniformTypeIdentifiers.UTTypePDF
+import platform.darwin.NSObject
+import platform.posix.memcpy
+import kotlin.coroutines.resume
+
+/**
+ * The iOS entry point the SwiftUI host calls:
+ *
+ * ```swift
+ * struct ComposeView: UIViewControllerRepresentable {
+ *     func makeUIViewController(context: Context) -> UIViewController {
+ *         MainViewControllerKt.MainViewController()
+ *     }
+ * }
+ * ```
+ */
+fun MainViewController(): UIViewController = ComposeUIViewController {
+    val engine = remember { DocumentEngine(Library(documentsLibraryPath())) }
+    val state = rememberReaderAppState(engine)
+    val scope = rememberCoroutineScope()
+    val picker = remember { IosDocumentPicker() }
+    AgentReaderApp(
+        state = state,
+        onPickFile = {
+            scope.launch {
+                picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }
+            }
+        },
+    )
+}
+
+/** `Documents/library`, the iOS counterpart of the desktop's `{userData}/library`. */
+fun documentsLibraryPath(): String {
+    val urls = NSFileManager.defaultManager.URLsForDirectory(NSDocumentDirectory, NSUserDomainMask)
+    val base = (urls.firstOrNull() as? NSURL)?.path ?: "/tmp"
+    return "$base/library"
+}
+
+/**
+ * Presents `UIDocumentPickerViewController` and returns the picked file as bytes.
+ * The picker is asked for a copy (`asCopy = true`), so the file needs no security-scoped
+ * bookmarks and can be read straight away.
+ */
+class IosDocumentPicker {
+
+    private var delegate: PickerDelegate? = null
+
+    @OptIn(ExperimentalForeignApi::class)
+    suspend fun pick(): Pair<String, ByteArray>? = suspendCancellableCoroutine { continuation ->
+        val presenter = topViewController() ?: run {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
+
+        val picker = UIDocumentPickerViewController(
+            forOpeningContentTypes = listOf(UTTypePDF, UTTypeEPUB),
+            asCopy = true,
+        )
+        val pickerDelegate = PickerDelegate { url ->
+            picker.dismissViewControllerAnimated(true, null)
+            delegate = null
+            if (continuation.isActive) {
+                if (url == null) {
+                    continuation.resume(null)
+                } else {
+                    val data = NSData.dataWithContentsOfURL(url)
+                    continuation.resume(
+                        data?.toByteArray()?.let { bytes ->
+                            (url.lastPathComponent ?: "document") to bytes
+                        },
+                    )
+                }
+            }
+        }
+        delegate = pickerDelegate
+        picker.delegate = pickerDelegate
+        presenter.presentViewController(picker, animated = true, completion = null)
+
+        continuation.invokeOnCancellation {
+            runCatching { picker.dismissViewControllerAnimated(false, null) }
+            delegate = null
+        }
+    }
+}
+
+private class PickerDelegate(
+    private val onResult: (NSURL?) -> Unit,
+) : NSObject(), UIDocumentPickerDelegateProtocol {
+
+    override fun documentPicker(
+        controller: UIDocumentPickerViewController,
+        didPickDocumentsAtURLs: List<*>,
+    ) {
+        onResult(didPickDocumentsAtURLs.firstOrNull() as? NSURL)
+    }
+
+    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
+        onResult(null)
+    }
+}
+
+private fun topViewController(): UIViewController? {
+    val window = UIApplication.sharedApplication.keyWindow
+        ?: UIApplication.sharedApplication.windows.firstOrNull() as? UIWindow
+        ?: return null
+    var controller = window.rootViewController
+    while (controller?.presentedViewController != null) {
+        controller = controller.presentedViewController
+    }
+    return controller
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toByteArray(): ByteArray {
+    val size = length.toInt()
+    if (size == 0) return ByteArray(0)
+    val bytesCopy = ByteArray(size)
+    bytesCopy.usePinned { pinned -> memcpy(pinned.addressOf(0), bytes, length) }
+    return bytesCopy
+}
