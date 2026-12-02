@@ -1,0 +1,169 @@
+package com.agentreader.mobile.engine
+
+import io.github.yuroyami.kitepdf.PdfDocument
+import io.github.yuroyami.kitepdf.PdfPage
+import io.github.yuroyami.kitepdf.core.KiteBookmark
+import io.github.yuroyami.kitepdf.core.KiteDocument
+import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.KiteOutlineItem
+import io.github.yuroyami.kitepdf.core.KiteSearchHit
+import io.github.yuroyami.kitepdf.document.KiteDoc
+import io.github.yuroyami.kitepdf.document.KiteDocFormat
+import io.github.yuroyami.kitepdf.epub.EpubDocument
+import io.github.yuroyami.kitepdf.text.search
+
+/** A document that could not be opened: missing file, wrong password, or a parse error. */
+class DocumentOpenException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * One opened document: the KitePDF handle plus the library metadata it was opened from.
+ *
+ * This is the engine's whole reading surface for now: page count, text, search, outline,
+ * covers and page rasters. Compose state (selection, highlights, scroll position) lives in
+ * the viewer, not here.
+ */
+class LoadedDocument internal constructor(
+    val meta: DocMeta,
+    val kite: KiteDocument,
+) : AutoCloseable {
+
+    val isPdf: Boolean get() = kite is PdfDocument
+    val isEpub: Boolean get() = kite is EpubDocument
+
+    val format: String
+        get() = when (kite) {
+            is PdfDocument -> "pdf"
+            is EpubDocument -> "epub"
+            else -> "doc"
+        }
+
+    /** Final page count. Lays out every chapter of a reflowable EPUB, so prefer [knownPageCount]. */
+    fun pageCount(): Int = kite.pageCount
+
+    /** Pages laid out so far; equals [pageCount] once [isComplete]. */
+    fun knownPageCount(): Int = kite.knownPageCount
+
+    val isComplete: Boolean get() = kite.isComplete
+
+    /** Plain text of the page at [location]. */
+    fun text(location: KiteLocation): String =
+        runCatching { kite.page(location).textContent()?.plainText.orEmpty() }.getOrDefault("")
+
+    /** Flattened outline, depth-first, in reading order. */
+    fun outline(): List<OutlineEntry> = buildList { flatten(kite.outline, 0, this) }
+
+    private fun flatten(items: List<KiteOutlineItem>, depth: Int, out: MutableList<OutlineEntry>) {
+        for (item in items) {
+            val target = item.target
+            out += OutlineEntry(
+                title = item.title,
+                depth = depth,
+                page = item.pageIndex?.let { it + 1 },
+                chapter = target?.let { kite.locate(it).chapter },
+                pageInChapter = target?.let { kite.locate(it).page },
+                charOffset = (target as? KiteBookmark.Flow)?.charOffset,
+            )
+            flatten(item.children, depth + 1, out)
+        }
+    }
+
+    /** Document-wide search; at most [limit] hits. */
+    fun search(query: String, limit: Int = 200): List<SearchResult> {
+        val needle = query.trim()
+        if (needle.isEmpty()) return emptyList()
+        val hits: Sequence<KiteSearchHit> = when (val doc = kite) {
+            is PdfDocument -> doc.search(needle)
+            is EpubDocument -> doc.search(needle)
+            else -> emptySequence()
+        }
+        return hits.take(limit).map { it.toResult() }.toList()
+    }
+
+    private fun KiteSearchHit.toResult(): SearchResult {
+        val global = location?.let { kite.pageIndexOf(it) } ?: pageIndex
+        return SearchResult(
+            page = if (global >= 0) global + 1 else 0,
+            chapter = location?.chapter,
+            pageInChapter = location?.page,
+            snippet = text,
+            quads = quads.map(Geometry::toQuad),
+        )
+    }
+
+    /** PNG of a PDF page; null for non-PDF documents or a page that cannot be drawn. */
+    fun renderPage(pageIndex: Int, scale: Double = 2.0): ByteArray? {
+        if (!isPdf) return null
+        val page = kite.pages.getOrNull(pageIndex) as? PdfPage ?: return null
+        return renderPdfPageToPng(page, scale)
+    }
+
+    /**
+     * Cover image: the first PDF page rasterized, or an EPUB's `cover-image` resource.
+     * Null when the document has no usable cover.
+     */
+    fun coverPng(maxWidth: Double = 640.0): ByteArray? = when (val doc = kite) {
+        is PdfDocument -> {
+            val page = doc.pages.firstOrNull() ?: return null
+            val scale = (maxWidth / page.displayWidth).coerceIn(0.2, 3.0)
+            renderPdfPageToPng(page, scale)
+        }
+        is EpubDocument -> doc.epubMetadata.coverImagePath?.let { doc.resource(it) }
+        else -> null
+    }
+
+    fun info(): BookInfo {
+        val metadata = kite.metadata
+        return BookInfo(
+            id = meta.id,
+            title = meta.displayTitle(),
+            format = format,
+            pageCount = kite.knownPageCount,
+            isComplete = kite.isComplete,
+            authors = metadata.authors,
+            language = metadata.language,
+        )
+    }
+
+    override fun close() {
+        kite.close()
+    }
+}
+
+/**
+ * The application-facing engine: a [Library] plus KitePDF. Everything that needs to know
+ * about KitePDF types in the app goes through this class or [LoadedDocument].
+ */
+class DocumentEngine(val library: Library) {
+
+    fun list(): List<DocMeta> = library.list()
+
+    fun import(fileName: String, bytes: ByteArray, now: Long = currentTimeMillis()): DocMeta =
+        library.import(fileName, bytes, now)
+
+    fun delete(id: String) = library.delete(id)
+
+    @Throws(DocumentOpenException::class)
+    fun open(id: String, password: String? = null): LoadedDocument {
+        val meta = library.meta(id) ?: throw DocumentOpenException("No such document: $id")
+        val bytes = library.readBytes(id) ?: throw DocumentOpenException("Missing original for $id")
+        val kite = try {
+            when (KiteDoc.formatOf(bytes)) {
+                KiteDocFormat.Pdf ->
+                    if (password == null) PdfDocument.open(bytes) else PdfDocument.open(bytes, password)
+                else -> KiteDoc.open(bytes)
+            }
+        } catch (t: Throwable) {
+            throw DocumentOpenException("Cannot open ${meta.title}: ${t.message}", t)
+        }
+        return LoadedDocument(meta, kite)
+    }
+
+    /** The cached cover, generating and storing it on first use. */
+    fun cover(id: String): ByteArray? {
+        library.cover(id)?.let { return it }
+        val doc = open(id)
+        return doc.use { opened ->
+            opened.coverPng()?.also { png -> library.writeCover(id, png) }
+        }
+    }
+}

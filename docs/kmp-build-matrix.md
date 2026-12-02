@@ -1,0 +1,78 @@
+# KMP 构建矩阵与 M0 验证记录
+
+> 2026-12-02 | 对应 `docs/kmp-plan.md` §12 第 1 项
+
+## 1. 结论
+
+`kmp/engine` 已在 **JVM / Android / iOS（arm64 + simulator）** 三端编译通过，JVM 单测 11 项全绿；
+KitePDF 0.14.0 与 Kotlin 2.4.21、AGP 9.5.1、`compileSdk 36` 可以共存。
+
+尚未验证：`kitepdf-compose-viewer`（它依赖 Compose 1.13.0-alpha02）、Android app 模块、iOS framework 链接。
+这些留到 M1 的第一个 PR（UI 骨架）。
+
+## 2. 版本矩阵
+
+| 组件 | 版本 | 状态 |
+| --- | --- | --- |
+| macOS | 15.7.4 (arm64) | ✅ |
+| JDK | 21.0.6（Android Studio 自带 JBR） | ✅ 构建与测试 |
+| Gradle | 9.9.1（wrapper，来自 KitePDF consumer 样例） | ✅ |
+| Kotlin | 2.4.21 | ✅ |
+| AGP | 9.5.1（`com.android.kotlin.multiplatform.library`） | ✅ |
+| compileSdk / targetSdk | 36（构建时自动安装） | ✅ |
+| minSdk | 29（`kitepdf-native-renderer` 下限） | ✅ |
+| KitePDF | 0.14.0（`kitepdf` + `kitepdf-native-renderer`） | ✅ |
+| Compose Multiplatform | 1.13.0（尚未被任何模块消费） | ⏳ M1 |
+| okio | 3.18.2 | ✅ |
+| kotlinx-serialization | 1.13.0 | ✅ |
+| kotlinx-coroutines | 1.11.0 | ✅ |
+| Xcode | 16.4 | ✅ iOS 编译 |
+
+## 3. 已跑通的命令
+
+```bash
+cd kmp
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export GRADLE_USER_HOME="$PWD/.gradle-home"      # 本机沙盒要求；普通机器可省略
+export ANDROID_USER_HOME="$PWD/.android-home"    # 同上
+export ANDROID_HOME="$PWD/.android-sdk"          # 工作区内 SDK 副本
+export KONAN_DATA_DIR="$PWD/.konan"              # 同上
+
+./gradlew :engine:jvmTest                        # 11 tests
+./gradlew :engine:assemble                       # AAR + iOS klibs
+./gradlew :engine:compileKotlinIosSimulatorArm64
+```
+
+产物：`engine/build/outputs/aar/engine.aar`（96 KB，不含依赖）。
+
+## 4. 踩到的坑（已解决）
+
+| 现象 | 原因 | 解决 |
+| --- | --- | --- |
+| `Operation not permitted` 写 `~/.gradle` | 本机对工作区外写入受限 | `GRADLE_USER_HOME` 指到 `kmp/.gradle-home` |
+| `Failed to find Build Tools revision 36.0.0` | 本机 SDK 只有 35/34 | 工作区 SDK 副本 + `local.properties`，由 AGP 自动下载 36 |
+| `~/.android/...` 不可写 | SDK 下载缓存写在用户目录 | `ANDROID_USER_HOME` 指到工作区 |
+| `~/.konan/.../.lock` 不存在 | Kotlin/Native 工具链默认装到用户目录 | `KONAN_DATA_DIR` 指到 `kmp/.konan` |
+| `Unresolved reference 'SYSTEM'`（commonMain） | `FileSystem.SYSTEM` 不在 okio 的 common metadata | `expect fun systemFileSystem()`，各平台 actual 返回 `FileSystem.SYSTEM` |
+| `Unresolved reference: SYSTEM` 在 metadata 编译 | 同上 | 同上 |
+| `Cannot infer type for T` | 私有 `readJson<T>` 的泛型未使用 | 去掉未使用的泛型参数 |
+| `commonTest` 警告 | AGP 9 默认不开 Android host test | 暂时忽略；需要时加 `withHostTest {}` |
+
+## 5. 已验证的引擎行为（JVM）
+
+`DocumentEngineTest` 用 `PdfBuilder` 现场生成两页 PDF，覆盖：
+
+1. **导入**：`docId = sha256(bytes)[0:16]`，重复导入返回同一条目（内容寻址去重）。
+2. **打开/文本/搜索**：页数、`KiteLocation(0, 0)` 文本、跨页搜索命中页码与 quads。
+3. **栅格化**：页面 PNG（校验 magic）、封面生成并落 `cover.png`（第二次命中缓存）。
+4. **标注往返**：写入→读回相等；写回时**保留**桌面端的 `updatedAt`/`deviceId` 和未知字段（`note`）。
+5. **进度互通**：`saveReading` 同时更新 `reading.json` 与桌面可读的 `doc.json`（`lastPage`/`unit`/`numPages`）。
+
+`GeometryTest` 覆盖归一化/反归一化、多行 union、`AnnotationFactory` 的桌面兼容字段、空 quads 拒绝、rect clamp。
+
+## 6. 下一步（按计划）
+
+1. M1 第一 PR：`:ui` 模块 + `kitepdf-compose-viewer` + Compose 1.13.0（验证 alpha02 依赖是否被 stable 覆盖）。
+2. Android app 模块（`com.android.application` + Compose），跑通 `assembleDebug`。
+3. iOS framework 链接（`linkDebugFrameworkIosSimulatorArm64`）与 Swift 宿主。
+4. 10 份真实文档的行为/性能基线（`docs/kmp-plan.md` §8.2）。

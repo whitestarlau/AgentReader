@@ -1,0 +1,37 @@
+[versions]
+# The Kotlin version KitePDF 0.14.0 is built with; klibs may not be read by an older compiler.
+kotlin = "2.4.21"
+agp = "9.5.1"
+compose = "1.13.0"
+kitepdf = "0.14.0"
+coroutines = "1.11.0"
+serialization = "1.13.0"
+okio = "3.18.2"
+activityCompose = "1.13.0"
+compileSdk = "36"
+targetSdk = "36"
+# kitepdf-compose-viewer declares 24; kitepdf-native-renderer needs 29.
+minSdk = "29"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+
+kitepdf = { module = "io.github.yuroyami:kitepdf", version.ref = "kitepdf" }
+kitepdf-native-renderer = { module = "io.github.yuroyami:kitepdf-native-renderer", version.ref = "kitepdf" }
+kitepdf-compose-viewer = { module = "io.github.yuroyami:kitepdf-compose-viewer", version.ref = "kitepdf" }
+
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+
+[plugins]
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlinAndroid = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlinSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "compose" }
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidKmpLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }

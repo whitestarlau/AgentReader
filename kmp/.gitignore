@@ -1,0 +1,9 @@
+.gradle/
+.gradle-home/
+build/
+local.properties
+*.iml
+.kotlin/
+.android-sdk/
+.android-home/
+.konan/
