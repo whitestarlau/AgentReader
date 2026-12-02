@@ -56,7 +56,9 @@ class DocumentEngineTest {
             val hits = doc.search("needle")
             assertEquals(1, hits.size)
             assertEquals(2, hits.first().page)
-            assertEquals(1, hits.first().pageInChapter)
+            // A PDF is one chapter: the UI must label hits by page, not "第 1 章".
+            assertEquals(null, hits.first().chapter)
+            assertEquals(null, hits.first().pageInChapter)
             assertTrue(hits.first().quads.isNotEmpty())
         }
     }

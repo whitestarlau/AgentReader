@@ -668,3 +668,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M0-1 完成**：`:engine` 在 JVM / Android / iOS（arm64 + simulator）编译通过，JVM 单测 11 项全绿；`docId`、标注/进度 JSON 兼容、封面/栅格已验证。 |
 | 2026-12-02 | **M1 第一片**：`:ui`（Compose 1.13.0 + kitepdf-compose-viewer）与 `:app-android` 跑通，产出 47 MB debug APK；iOS framework 链接通过；确认 alpha02 依赖被 1.13.0 覆盖、`compileSdk 37.2` 为必填。 |
 | 2026-12-02 | **Android 模拟器运行验证**：安装启动、打开真实 PDF、翻页、进度落盘、杀进程后恢复均通过，无崩溃。SAF 导入自动化、EPUB、标注仍未验。 |
+| 2026-12-02 | **M1 第二片**：目录面板、全文搜索（命中跳转 + 高亮）、划词高亮（`KiteSelectionMenu` → 桌面兼容标注）、已有标注渲染。修复 PDF 搜索命中被标成「第 1 章」。长按选区只能真机验证。 |

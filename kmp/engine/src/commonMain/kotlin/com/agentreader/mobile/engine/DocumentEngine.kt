@@ -49,8 +49,30 @@ class LoadedDocument internal constructor(
     fun text(location: KiteLocation): String =
         runCatching { kite.page(location).textContent()?.plainText.orEmpty() }.getOrDefault("")
 
-    /** Flattened outline, depth-first, in reading order. */
-    fun outline(): List<OutlineEntry> = buildList { flatten(kite.outline, 0, this) }
+    /**
+     * Flattened outline, depth-first, in reading order.
+     *
+     * KitePDF 0.14.0 leaves [KiteOutlineItem.title] empty for some PDFs (UTF-16 bookmark
+     * strings it does not decode). Rather than show blank rows, such entries borrow the first
+     * text line of their target page.
+     */
+    fun outline(): List<OutlineEntry> =
+        buildList { flatten(kite.outline, 0, this) }.map { entry ->
+            if (entry.title.isNotBlank()) entry else entry.copy(title = fallbackTitle(entry))
+        }
+
+    private fun fallbackTitle(entry: OutlineEntry): String {
+        val location = when {
+            entry.chapter != null -> KiteLocation(entry.chapter, entry.pageInChapter ?: 0)
+            entry.page != null -> KiteLocation(0, entry.page - 1)
+            else -> return "未命名条目"
+        }
+        val text = runCatching { kite.page(location).textContent()?.plainText }.getOrNull()
+        val line = text?.lineSequence()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.isNotEmpty() }
+        return line?.take(60) ?: "第 ${entry.page ?: "?"} 页"
+    }
 
     private fun flatten(items: List<KiteOutlineItem>, depth: Int, out: MutableList<OutlineEntry>) {
         for (item in items) {
@@ -83,8 +105,9 @@ class LoadedDocument internal constructor(
         val global = location?.let { kite.pageIndexOf(it) } ?: pageIndex
         return SearchResult(
             page = if (global >= 0) global + 1 else 0,
-            chapter = location?.chapter,
-            pageInChapter = location?.page,
+            // A PDF is one chapter: reporting chapter 0 would make the UI label hits "第 1 章".
+            chapter = if (isPdf) null else location?.chapter,
+            pageInChapter = if (isPdf) null else location?.page,
             snippet = text,
             quads = quads.map(Geometry::toQuad),
         )

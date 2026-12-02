@@ -1,0 +1,112 @@
+package com.agentreader.mobile.ui
+
+import androidx.compose.ui.graphics.Color
+import com.agentreader.mobile.engine.Annotation
+import com.agentreader.mobile.engine.AnnotationFactory
+import com.agentreader.mobile.engine.DocumentEngine
+import com.agentreader.mobile.engine.Geometry
+import com.agentreader.mobile.engine.LoadedDocument
+import com.agentreader.mobile.engine.SearchResult
+import com.agentreader.mobile.engine.newUuid
+import io.github.yuroyami.kitepdf.compose.KiteDocViewState
+import io.github.yuroyami.kitepdf.compose.KiteTextSelection
+import io.github.yuroyami.kitepdf.compose.KiteHighlight
+import io.github.yuroyami.kitepdf.core.KiteLocation
+import io.github.yuroyami.kitepdf.core.KiteRectangle
+import io.github.yuroyami.kitepdf.core.KiteSearchHit
+
+/** The one highlight colour the desktop app uses; `#rrggbbaa`. */
+const val HIGHLIGHT_COLOR_HEX: String = "#ffeb3b61"
+
+fun defaultHighlightColor(): Color = parseHexColor(HIGHLIGHT_COLOR_HEX) ?: Color(0xFFFFEB3B)
+
+/** Parses `#rrggbb` or `#rrggbbaa`, the desktop annotation colour format. */
+fun parseHexColor(hex: String): Color? {
+    val digits = hex.removePrefix("#")
+    val value = digits.toLongOrNull(16) ?: return null
+    return when (digits.length) {
+        6 -> Color(
+            red = ((value shr 16) and 0xFF).toInt(),
+            green = ((value shr 8) and 0xFF).toInt(),
+            blue = (value and 0xFF).toInt(),
+        )
+        8 -> Color(
+            red = ((value shr 24) and 0xFF).toInt(),
+            green = ((value shr 16) and 0xFF).toInt(),
+            blue = ((value shr 8) and 0xFF).toInt(),
+            alpha = (value and 0xFF).toInt(),
+        )
+        else -> null
+    }
+}
+
+/** Rebuilds a saved annotation as something the viewer can paint. */
+fun LoadedDocument.toKiteHighlight(annotation: Annotation): KiteHighlight? {
+    val chapter = annotation.chapter
+    val pageInChapter = annotation.pageInChapter ?: 0
+    val location = when {
+        isPdf && annotation.page >= 1 -> KiteLocation(0, annotation.page - 1)
+        !isPdf && chapter != null -> KiteLocation(chapter, pageInChapter)
+        else -> return null
+    }
+    val page = runCatching { kite.page(location) }.getOrNull() ?: return null
+    val quads = runCatching {
+        Geometry.annotationQuads(annotation, page.displayWidth, page.displayHeight)
+    }.getOrNull() ?: return null
+    if (quads.isEmpty()) return null
+    return KiteHighlight(
+        hit = KiteSearchHit(location, quads, annotation.text ?: ""),
+        color = parseHexColor(annotation.color),
+        id = annotation.id,
+    )
+}
+
+/**
+ * Turns the viewer's current text selection into a desktop-compatible annotation, appends it,
+ * saves it, and repaints. Returns the new annotation, or null when it cannot be placed.
+ */
+fun addHighlight(
+    document: LoadedDocument,
+    engine: DocumentEngine,
+    annotations: MutableList<Annotation>,
+    view: KiteDocViewState,
+    selection: KiteTextSelection,
+): Annotation? {
+    val location = selection.location ?: return null
+    val page = runCatching { document.kite.page(location) }.getOrNull() ?: return null
+    val globalIndex = document.kite.pageIndexOf(location)
+    val pageNumber = if (document.isPdf) {
+        (globalIndex ?: -1) + 1
+    } else {
+        // The desktop app stores the chapter number in `page` for EPUB annotations.
+        location.chapter + 1
+    }
+    if (pageNumber < 1) return null
+    val annotation = AnnotationFactory.fromSelection(
+        id = newUuid(),
+        quads = selection.quads,
+        pageWidth = page.displayWidth,
+        pageHeight = page.displayHeight,
+        page = pageNumber,
+        chapter = location.chapter,
+        pageInChapter = location.page,
+        text = selection.text,
+        color = HIGHLIGHT_COLOR_HEX,
+    ) ?: return null
+    annotations += annotation
+    engine.library.saveAnnotations(document.meta.id, annotations.toList())
+    view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
+    return annotation
+}
+
+/** Maps one engine search result back to a viewer hit. */
+fun SearchResult.toKiteSearchHit(): KiteSearchHit? {
+    val hitChapter = chapter
+    val location = when {
+        hitChapter != null -> KiteLocation(hitChapter, pageInChapter ?: 0)
+        page >= 1 -> KiteLocation(0, page - 1)
+        else -> return null
+    }
+    val rects = quads.map { KiteRectangle(it.x, it.y, it.x + it.w, it.y + it.h) }
+    return KiteSearchHit(location, rects, snippet)
+}

@@ -25,24 +25,36 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.DocMeta
 import com.agentreader.mobile.engine.LoadedDocument
+import com.agentreader.mobile.engine.OutlineEntry
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import io.github.yuroyami.kitepdf.compose.KiteDocView
 import io.github.yuroyami.kitepdf.compose.KiteDocViewColors
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
+import io.github.yuroyami.kitepdf.compose.KiteSelectionMenu
 import io.github.yuroyami.kitepdf.compose.rememberKiteDocViewState
+import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 private val ShellBackground = Color(0xFF1E1E1E)
+
+private enum class ReaderPanel { None, Toc, Search }
 
 /**
  * The whole app: a shelf, and a reader that shows one document. The host only provides
@@ -161,6 +173,20 @@ private fun DocRow(meta: DocMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
 private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
+    val scope = rememberCoroutineScope()
+    val annotations = remember(doc.meta.id) {
+        mutableStateListOf<Annotation>().apply {
+            addAll(
+                runCatching { state.engine.library.annotations(doc.meta.id) }
+                    .getOrDefault(emptyList()),
+            )
+        }
+    }
+    var panel by remember { mutableStateOf(ReaderPanel.None) }
+
+    LaunchedEffect(annotations.toList()) {
+        view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
+    }
 
     LaunchedEffect(doc.meta.id) {
         snapshotFlow { view.isScrollInProgress }.collectLatest { scrolling ->
@@ -185,7 +211,9 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
                     TextButton(onClick = { state.backToShelf() }) { Text("返回") }
                 },
                 actions = {
-                    Text(pageLabel(view), modifier = Modifier.padding(end = 12.dp))
+                    TextButton(onClick = { panel = ReaderPanel.Toc }) { Text("目录") }
+                    TextButton(onClick = { panel = ReaderPanel.Search }) { Text("搜索") }
+                    Text(pageLabel(view), modifier = Modifier.padding(end = 8.dp))
                 },
             )
         },
@@ -198,8 +226,53 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument) {
                 pageBackground = Color.White,
                 viewportBackground = Color(0xFF1A1A1A),
             ),
+            overlay = { overlayState ->
+                KiteSelectionMenu(
+                    state = overlayState,
+                    items = emptyList(),
+                    highlightColors = listOf(defaultHighlightColor()),
+                    onHighlightColorPicked = { selection, _ ->
+                        addHighlight(doc, state.engine, annotations, view, selection)
+                    },
+                )
+            },
         )
     }
+
+    when (panel) {
+        ReaderPanel.Toc -> TocSheet(
+            entries = remember(doc.meta.id) { doc.outline() },
+            onPick = { entry ->
+                panel = ReaderPanel.None
+                scope.launch { scrollToOutline(view, entry) }
+            },
+            onDismiss = { panel = ReaderPanel.None },
+        )
+
+        ReaderPanel.Search -> SearchSheet(
+            document = doc,
+            onPick = { hit, all ->
+                panel = ReaderPanel.None
+                view.searchHighlights = all.mapNotNull { it.toKiteSearchHit() }
+                hit.toKiteSearchHit()?.location?.let { location ->
+                    scope.launch { view.scrollTo(location) }
+                }
+            },
+            onDismiss = { panel = ReaderPanel.None },
+        )
+
+        ReaderPanel.None -> Unit
+    }
+}
+
+private suspend fun scrollToOutline(view: KiteDocViewState, entry: OutlineEntry) {
+    val chapter = entry.chapter
+    val bookmark = if (chapter != null) {
+        KiteBookmark.Flow(chapter, entry.charOffset ?: 0)
+    } else {
+        KiteBookmark.Page(((entry.page ?: 1) - 1).coerceAtLeast(0))
+    }
+    view.scrollTo(bookmark)
 }
 
 @Composable

@@ -95,7 +95,17 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 | 杀进程重启后再打开 | ✅ 恢复到第 2 页 |
 | AndroidRuntime 崩溃 | ✅ 无 |
 
-未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB、标注/搜索/目录。
+### 目录 / 搜索 / 高亮（M1 第二片）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 点「目录」 | ✅ 底部面板列出条目；KitePDF 0.14.0 对部分 PDF 的 outline 标题为空，已用目标页首行文本兜底 |
+| 点「搜索」输入 `model` | ✅ 结果列表显示片段 + `第 N 页`（修正了 PDF 命中被标成「第 1 章」的 bug） |
+| 点第 4 页的命中 | ✅ 跳到 `4 / 6`，命中处黄色高亮 |
+| 预置一条 `annotations.json` 标注后重开 | ✅ 按归一化 rect 绘制在页面上（颜色解析、坐标换算正确） |
+| 长按划词 → 高亮 | ⚠️ adb 合成手势（`input swipe` / `draganddrop` / `motionevent`）无法触发 KitePDF 的长按选区，需真机手测 |
+
+未覆盖：SAF 导入（DocumentsUI 自动化未做，文档是 `run-as` 预置的）、EPUB 标注、矩形框选。
 
 ## 7. 下一步（按计划）
 
