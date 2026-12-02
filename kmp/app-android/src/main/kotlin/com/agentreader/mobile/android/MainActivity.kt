@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.agentreader.mobile.engine.DocumentEngine
@@ -67,6 +68,16 @@ class MainActivity : ComponentActivity() {
             ) { uri: Uri? ->
                 if (uri != null) importFromUri(context, uri, state)
             }
+            var pendingExport by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+            val exportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("*/*"),
+            ) { uri: Uri? ->
+                val pending = pendingExport
+                if (uri != null && pending != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(pending.second) }
+                }
+                pendingExport = null
+            }
             LaunchedEffect(incoming) {
                 val uri = incoming ?: return@LaunchedEffect
                 incoming = null
@@ -78,6 +89,10 @@ class MainActivity : ComponentActivity() {
                 syncController = syncController,
                 aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile),
                 aiConfig = aiConfig,
+                saveFile = { name, _, bytes ->
+                    pendingExport = name to bytes
+                    exportLauncher.launch(name)
+                },
             )
         }
     }

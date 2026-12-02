@@ -45,7 +45,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_event(json.dumps({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}))
         else:
             tool_text = next(m.get("content", "") for m in messages if m.get("role") == "tool")
-            answer = "这是 mock 模型的回答。工具返回的开头是：" + tool_text[:80].replace("\n", " ")
+            answer = ("**加粗**、*斜体* 和 `code`。\n\n"
+                      "```kotlin\nval x = 1\n```\n\n"
+                      "- 第一项\n- 第二项\n\n> 引用一句。\n\n"
+                      "工具返回的开头是：" + tool_text[:60].replace("\n", " "))
             for piece in [answer[i:i + 12] for i in range(0, len(answer), 12)]:
                 self._send_event(json.dumps({"choices": [{"delta": {"content": piece}}]}))
             self._send_event(json.dumps({"choices": [{"delta": {}, "finish_reason": "stop"}]}))

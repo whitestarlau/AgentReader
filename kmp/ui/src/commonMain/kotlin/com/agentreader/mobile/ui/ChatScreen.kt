@@ -40,6 +40,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     initialDraft: String? = null,
     onDraftConsumed: () -> Unit = {},
+    onExport: ((ChatController.ExportedFile) -> Unit)? = null,
 ) {
     if (controller == null) {
         Scaffold(
@@ -65,6 +66,7 @@ fun ChatScreen(
         }
     }
     var menuOpen by remember { mutableStateOf(false) }
+    var exportOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0
 
@@ -84,6 +86,20 @@ fun ChatScreen(
                 },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
+                    Box {
+                        TextButton(onClick = { exportOpen = true }) { Text("导出") }
+                        DropdownMenu(expanded = exportOpen, onDismissRequest = { exportOpen = false }) {
+                            for (format in com.agentreader.mobile.ai.ChatExportFormat.values()) {
+                                DropdownMenuItem(
+                                    text = { Text(format.name) },
+                                    onClick = {
+                                        exportOpen = false
+                                        controller.export(format)?.let { file -> onExport?.invoke(file) }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     TextButton(onClick = { controller.newConversation() }) { Text("新建") }
                     Box {
                         TextButton(onClick = { menuOpen = true }) { Text("会话") }
@@ -164,7 +180,11 @@ private fun MessageBubble(message: UiMessage) {
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {
             Column(Modifier.padding(10.dp)) {
-                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                if (isUser) {
+                    Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    MarkdownText(message.text)
+                }
                 for (tool in message.tools) {
                     Text("· $tool", style = MaterialTheme.typography.labelSmall)
                 }
@@ -182,7 +202,7 @@ private fun StreamingBubble(text: String, tools: List<String>) {
             modifier = Modifier.fillMaxWidth(0.92f),
         ) {
             Column(Modifier.padding(10.dp)) {
-                Text(text.ifEmpty { "…" }, style = MaterialTheme.typography.bodyMedium)
+                MarkdownText(text.ifEmpty { "…" })
                 for (tool in tools) Text("· $tool", style = MaterialTheme.typography.labelSmall)
             }
         }

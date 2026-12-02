@@ -165,6 +165,9 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | 设置页 AI 分区 | ✅ 回填 baseUrl/model/key（掩码）/协议；「保存 AI 设置」写回 settings.json |
 | 同一会话连发两条 | ✅ `hi`、`hi2` 都进入同一 JSONL，回答续在原会话 |
 | 选区「引用到对话」 | 代码已接（菜单项 + 草稿前缀）；adb 合成不了长按选区，未手动验证 |
+| Markdown 渲染 | ✅ 加粗/斜体/行内 code/代码块/列表/引用均按样式显示 |
+| 导出 Markdown | ✅ SAF 保存到 `Download/joss-10644-默认对话.md`，内容含 frontmatter、`## 你`、工具 `<details>` 与工具结果引用 |
+| 导出 HTML / JSON | 单测覆盖转义与结构；未逐一走 SAF |
 | 勾选「同时同步原书」 | ✅ 远端出现 `books/{书名} [{docId}].{ext}`（3 本） |
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |

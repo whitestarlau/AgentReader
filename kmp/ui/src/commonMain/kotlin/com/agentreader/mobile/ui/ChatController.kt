@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import com.agentreader.mobile.ai.AiConfig
 import com.agentreader.mobile.ai.ChatEngine
 import com.agentreader.mobile.ai.ChatEvent
+import com.agentreader.mobile.ai.ChatExportFormat
+import com.agentreader.mobile.ai.ChatExporter
 import com.agentreader.mobile.ai.ChatMessage
 import com.agentreader.mobile.ai.ConversationMeta
 import com.agentreader.mobile.ai.ConversationStore
@@ -86,6 +88,22 @@ class ChatController(
         conversations = store.list(docId)
         select(meta)
     }
+
+    /** A file ready to hand to the platform saver. */
+    data class ExportedFile(val name: String, val mimeType: String, val bytes: ByteArray)
+
+    fun export(format: ChatExportFormat): ExportedFile? {
+        val conversation = active ?: return null
+        val rows = store.read(docId, conversation.id)
+        if (rows.isEmpty()) return null
+        val title = conversation.title.ifEmpty { "对话" }
+        val text = ChatExporter.export(document.meta.displayTitle(), title, rows, format)
+        val name = sanitizeFileName("${document.meta.displayTitle()}-$title") + "." + format.extension
+        return ExportedFile(name, format.mimeType, text.encodeToByteArray())
+    }
+
+    private fun sanitizeFileName(name: String): String =
+        name.map { c -> if (c in "\\/:*?\"<>|") '_' else c }.joinToString("").take(80)
 
     fun stop() {
         job?.cancel()

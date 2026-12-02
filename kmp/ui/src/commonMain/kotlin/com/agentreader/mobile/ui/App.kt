@@ -79,6 +79,7 @@ fun AgentReaderApp(
     syncController: SyncController? = null,
     aiSettings: AiSettingsController? = null,
     aiConfig: () -> AiConfig? = { null },
+    saveFile: ((String, String, ByteArray) -> Unit)? = null,
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -104,7 +105,7 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig)
+                    ReaderScreen(state, doc, aiConfig, saveFile)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -212,7 +213,12 @@ private fun DocRow(meta: DocMeta, cloudOnly: Boolean, onOpen: () -> Unit, onDele
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: () -> AiConfig?) {
+private fun ReaderScreen(
+    state: ReaderAppState,
+    doc: LoadedDocument,
+    aiConfig: () -> AiConfig?,
+    saveFile: ((String, String, ByteArray) -> Unit)?,
+) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
     val scope = rememberCoroutineScope()
@@ -257,6 +263,7 @@ private fun ReaderScreen(state: ReaderAppState, doc: LoadedDocument, aiConfig: (
             onBack = { showChat = false },
             initialDraft = quoteForChat,
             onDraftConsumed = { quoteForChat = null },
+            onExport = { file -> saveFile?.invoke(file.name, file.mimeType, file.bytes) },
         )
         return
     }
