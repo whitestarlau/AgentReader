@@ -673,3 +673,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M1 第四片**：EPUB 阅读（章节标签、翻章、目录、恢复）与标注（`textRange` 锚点 + 章节/quads 兜底）；引擎新增内存 EPUB 夹具测试。模拟器用 Standard Ebooks 真书验证。 |
 | 2026-12-02 | **M1 第五片**：SAF 导入端到端（DocumentsUI 选文件）与 Open-with（`ACTION_VIEW`/`ACTION_SEND`，`content://` + 读授权）跑通；应用清单补了 VIEW/SEND 过滤器与 singleTop。 |
 | 2026-12-02 | **M2 起步**：iOS 宿主（SwiftUI + `AgentReaderKit.framework`）、iOS 文档选择器（`UIDocumentPickerViewController`）、Xcode 工程与静态 framework 链接。Swift 接口 typecheck 通过；本机缺 iOS 平台运行时，未能启动模拟器。 |
+| 2026-12-02 | **M6 起步**：`:sync` 移植桌面端的 HLC 时钟、设置 key 级合并、书库记录级合并（标注/会话/消息/位置/章节）、净化规则与墓碑判定；`DocPort` 完成 `doc.json/annotations/conversations/chats/reader-chapter` 与同步体的双向映射。24 项单测全绿。WebDAV 客户端未做。 |

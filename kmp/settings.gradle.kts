@@ -19,6 +19,7 @@ rootProject.name = "agentreader-mobile"
 
 include(":engine")
 include(":ui")
+include(":sync")
 include(":app-android")
 // Added when they land (see docs/kmp-plan.md §3.2):
 // include(":db")

@@ -11,6 +11,7 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:ui` | ✅ 书架 + 阅读器骨架 | Compose Multiplatform 界面，`KiteDocView` 阅读 PDF/EPUB |
 | `:app-android` | ✅ debug APK | 宿主 + SAF 导入 + Open-with |
 | `:app-ios` | ✅ 工程 + Swift 宿主 | SwiftUI 包一层 `MainViewController()`；iOS 平台运行时需本机安装 |
+| `:sync` | ✅ 纯逻辑 | HLC 时钟、设置/书库三方合并、墓碑、`DocPort`（五文件 ↔ 同步体）；WebDAV 客户端待做 |
 | `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
