@@ -55,6 +55,20 @@ class SettingsFile(
         write(valuesPath, buildJsonObject { values.forEach { (k, v) -> put(k, v) } })
     }
 
+    /**
+     * Writes [values] and stamps the keys whose value actually changed, so the next sync sees a
+     * local edit instead of an unstamped value the merge has to guess about.
+     */
+    fun writeValuesChanging(values: Map<String, String>, clock: HlcClock) {
+        val current = readValues()
+        val stamps = readStamps().toMutableMap()
+        for ((key, value) in values) {
+            if (current[key] != value) stamps[key] = clock.next()
+        }
+        writeValues(values)
+        writeStamps(stamps)
+    }
+
     fun readStamps(): Map<String, Stamp> {
         val element = read(stampsPath) as? JsonObject ?: return emptyMap()
         return element.mapNotNull { (key, value) ->
@@ -211,14 +225,17 @@ class SyncEngine(
         val remote = remoteBytes?.let {
             runCatching { json.decodeFromJsonElement(SettingsState.serializer(), json.parseToJsonElement(it.decodeToString())) }.getOrNull()
         }
+        val base = store.readSettingsBase()
         val local = SettingsState(
             values = settings.readValues(),
-            mtimes = settings.readStamps(),
+            mtimes = stampLocalChanges(settings.readValues(), settings.readStamps(), base),
         )
-        val base = store.readSettingsBase()
 
         val merged = if (remote == null) {
-            SettingsMergeResult(SettingsState(values = local.values, mtimes = local.mtimes), emptyList())
+            // First sync: nothing to merge with, but the body still has to be sanitized —
+            // otherwise credentials travel to the remote because the merge path never ran.
+            val sanitized = SettingsSanitizer.sanitize(local)
+            SettingsMergeResult(sanitized.state, emptyList())
         } else {
             mergeSettings(base, local, remote)
         }
@@ -231,6 +248,25 @@ class SyncEngine(
         val body = json.encodeToString(SettingsState.serializer(), merged.state).encodeToByteArray()
         backend.put("settings/state.json", body).also { requests++ }
         return merged.conflicts
+    }
+
+    /**
+     * Safety net for keys written without a clock — settings files produced by an older build, or
+     * by a writer that forgot to stamp. A key that already carries a stamp keeps it, so the normal
+     * "later stamp wins" rule still decides conflicts.
+     */
+    private fun stampLocalChanges(
+        values: Map<String, String>,
+        stamps: Map<String, Stamp>,
+        base: SettingsState?,
+    ): Map<String, Stamp> {
+        val next = stamps.toMutableMap()
+        for ((key, value) in values) {
+            if (next[key] != null) continue
+            if (base?.values?.get(key) == value) continue
+            if (SettingsSanitizer.isSyncable(key, value)) next[key] = clock.next()
+        }
+        return next
     }
 
     // --- books ----------------------------------------------------------------

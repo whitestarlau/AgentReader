@@ -3,6 +3,7 @@ package com.agentreader.mobile.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.agentreader.mobile.sync.HlcClock
 import com.agentreader.mobile.sync.SettingsFile
 
 /**
@@ -28,6 +29,7 @@ class AiSettingsController(private val settings: SettingsFile) {
         values["webSearchEnabled"] = if (webSearchEnabled) "1" else "0"
         values["webSearchBackend"] = webSearchBackend.trim().ifEmpty { "duckduckgo" }
         values["webSearchApiKey"] = webSearchApiKey.trim()
-        settings.writeValues(values)
+        // Stamp the keys that changed: the sync merge needs a clock to know this edit is newer.
+        settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
     }
 }

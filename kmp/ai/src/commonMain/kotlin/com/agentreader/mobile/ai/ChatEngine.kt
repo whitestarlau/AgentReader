@@ -31,7 +31,8 @@ class ChatEngine(
         var turn = 0
         while (true) {
             turn++
-            val pending = sortedMapOf<Int, PendingCall>()
+            // Insertion-ordered by tool-call index; sortedMapOf is JVM-only.
+            val pending = mutableMapOf<Int, PendingCall>()
             val text = StringBuilder()
             var stop: String? = null
             try {
@@ -58,6 +59,7 @@ class ChatEngine(
             }
 
             val toolCalls = pending.entries
+                .sortedBy { it.key }
                 .filter { it.value.name.isNotEmpty() }
                 .map { it.value.toCall(it.key) }
             history += ChatMessage(role = "assistant", content = text.toString(), toolCalls = toolCalls)

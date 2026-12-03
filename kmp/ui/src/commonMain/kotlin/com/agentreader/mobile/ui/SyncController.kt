@@ -70,7 +70,7 @@ class SyncController(
             values["syncBooks"] = if (books) "1" else "0"
             val deviceId = values["syncDeviceId"] ?: newUuid()
             values["syncDeviceId"] = deviceId
-            settings.writeValues(values)
+            settings.writeValuesChanging(values, HlcClock(deviceId))
 
             val backend = createWebDavBackend(
                 endpoint = values.getValue("syncEndpoint") + "/",

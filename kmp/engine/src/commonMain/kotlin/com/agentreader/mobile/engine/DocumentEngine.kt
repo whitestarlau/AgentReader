@@ -110,7 +110,13 @@ class LoadedDocument internal constructor(
         }
     }
 
-    /** Document-wide search; at most [limit] hits. */
+    /**
+     * Document-wide search; at most [limit] hits.
+     *
+     * KitePDF reports only the matched text for a hit, so the list would read "climate, climate,
+     * climate…". We re-locate each hit in its page text and take a window around it, walking a
+     * per-page cursor so several hits on one page get different windows.
+     */
     fun search(query: String, limit: Int = 200): List<SearchResult> {
         val needle = query.trim()
         if (needle.isEmpty()) return emptyList()
@@ -119,17 +125,41 @@ class LoadedDocument internal constructor(
             is EpubDocument -> doc.search(needle)
             else -> emptySequence()
         }
-        return hits.take(limit).map { it.toResult() }.toList()
+        val pageTexts = mutableMapOf<KiteLocation, String>()
+        val cursors = mutableMapOf<KiteLocation, Int>()
+        return hits.take(limit).map { hit ->
+            val location = hit.location ?: KiteLocation(0, hit.pageIndex)
+            val pageText = pageTexts.getOrPut(location) {
+                runCatching { kite.page(location).textContent()?.plainText.orEmpty() }.getOrDefault("")
+            }
+            val from = cursors[location] ?: 0
+            val index = pageText.indexOf(needle, from, ignoreCase = true)
+                .takeIf { it >= 0 }
+                ?: pageText.indexOf(needle, ignoreCase = true)
+            if (index >= 0) cursors[location] = index + needle.length
+            hit.toResult(snippet = contextWindow(pageText, index, needle.length) ?: hit.text)
+        }.toList()
     }
 
-    private fun KiteSearchHit.toResult(): SearchResult {
+    private fun contextWindow(text: String, index: Int, length: Int, radius: Int = 70): String? {
+        if (index < 0) return null
+        val start = (index - radius).coerceAtLeast(0)
+        val end = (index + length + radius).coerceAtMost(text.length)
+        val raw = text.substring(start, end).replace(Regex("\\s+"), " ").trim()
+        if (raw.isEmpty()) return null
+        val prefix = if (start > 0) "…" else ""
+        val suffix = if (end < text.length) "…" else ""
+        return prefix + raw + suffix
+    }
+
+    private fun KiteSearchHit.toResult(snippet: String): SearchResult {
         val global = location?.let { kite.pageIndexOf(it) } ?: pageIndex
         return SearchResult(
             page = if (global >= 0) global + 1 else 0,
             // A PDF is one chapter: reporting chapter 0 would make the UI label hits "第 1 章".
             chapter = if (isPdf) null else location?.chapter,
             pageInChapter = if (isPdf) null else location?.page,
-            snippet = text,
+            snippet = snippet,
             quads = quads.map(Geometry::toQuad),
         )
     }

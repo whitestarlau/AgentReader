@@ -1,6 +1,8 @@
 package com.agentreader.mobile.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -8,16 +10,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -36,11 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.ai.AiConfig
@@ -136,6 +147,10 @@ private fun ShelfScreen(
     hasSettings: Boolean,
     onOpenSettings: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val covers = remember(state.engine) { CoverCache(state.engine, scope) }
+    var pendingDelete by remember { mutableStateOf<DocMeta?>(null) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -150,21 +165,42 @@ private fun ShelfScreen(
         if (state.docs.isEmpty()) {
             EmptyShelf(Modifier.padding(padding), onPickFile)
         } else {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 128.dp),
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(state.docs, key = { it.id }) { meta ->
-                    DocRow(
+                    val cloudOnly = !state.engine.library.hasOriginal(meta.id)
+                    DocCell(
                         meta = meta,
-                        cloudOnly = !state.engine.library.hasOriginal(meta.id),
+                        cloudOnly = cloudOnly,
+                        cover = if (cloudOnly) null else covers.peek(meta.id),
+                        onRequestCover = { covers.request(meta.id) },
                         onOpen = { state.open(meta.id) },
-                        onDelete = { state.remove(meta.id) },
+                        onDelete = { pendingDelete = meta },
                     )
-                    HorizontalDivider()
                 }
             }
         }
+    }
+
+    pendingDelete?.let { meta ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这本书？") },
+            text = { Text("会连同标注、进度与对话一起删除；云端副本下次同步再处理。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    covers.forget(meta.id)
+                    state.remove(meta.id)
+                    pendingDelete = null
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
+        )
     }
 }
 
@@ -185,32 +221,106 @@ private fun EmptyShelf(modifier: Modifier, onPickFile: () -> Unit) {
     }
 }
 
+/** One shelf entry: cover, title, progress. The ⋮ menu holds the destructive action. */
 @Composable
-private fun DocRow(meta: DocMeta, cloudOnly: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun DocCell(
+    meta: DocMeta,
+    cloudOnly: Boolean,
+    cover: ImageBitmap?,
+    onRequestCover: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(meta.id, cloudOnly) {
+        if (!cloudOnly) onRequestCover()
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onOpen),
+        ) {
+            if (cover != null) {
+                Image(
+                    bitmap = cover,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(
+                    text = meta.displayTitle().take(1).ifEmpty { "书" },
+                    modifier = Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (cloudOnly) {
+                Surface(
+                    color = Color(0xCC000000),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                    shape = RoundedCornerShape(4.dp),
+                ) {
+                    Text(
+                        "云端",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x99000000))
+                        .clickable { menu = true }
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "⋮",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("打开") }, onClick = { menu = false; onOpen() })
+                    DropdownMenuItem(text = { Text("删除") }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+        Text(
+            text = meta.displayTitle(),
+            modifier = Modifier.padding(top = 6.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = docProgressLabel(meta),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun docProgressLabel(meta: DocMeta): String {
     val progress = when {
-        meta.unit == "chapter" && meta.chapter != null && meta.chapter!! > 0 -> "第 ${meta.chapter} 章"
-        meta.lastPage != null && meta.lastPage!! > 0 -> {
+        meta.unit == "chapter" && (meta.chapter ?: 0) > 0 -> "第 ${meta.chapter} 章"
+        (meta.lastPage ?: 0) > 0 -> {
             val total = meta.numPages?.takeIf { it > 0 }
             if (total != null) "第 ${meta.lastPage} / $total 页" else "第 ${meta.lastPage} 页"
         }
         else -> "未开始"
     }
-    ListItem(
-        headlineContent = {
-            Text(meta.displayTitle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        supportingContent = {
-            Text(
-                (if (cloudOnly) "云端原书 · 点开时下载 · " else "") +
-                    "${meta.ext?.uppercase() ?: "文档"} · $progress",
-                maxLines = 1,
-            )
-        },
-        trailingContent = {
-            TextButton(onClick = onDelete) { Text("删除") }
-        },
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
-    )
+    return "${meta.ext?.uppercase() ?: "文档"} · $progress"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -237,6 +347,7 @@ private fun ReaderScreen(
     var rectMode by remember { mutableStateOf(false) }
     var showChat by remember { mutableStateOf(false) }
     var quoteForChat by remember { mutableStateOf<String?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
     val chatController = remember(doc.meta.id) {
         ChatController(
             library = state.engine.library,
@@ -289,19 +400,31 @@ private fun ReaderScreen(
                     TextButton(onClick = { state.backToShelf() }) { Text("返回") }
                 },
                 actions = {
-                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Toc }) {
-                        Text("目录")
-                    }
-                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Search }) {
-                        Text("搜索")
-                    }
-                    TextButton(onClick = { rectMode = false; panel = ReaderPanel.Annotations }) {
-                        Text("标注")
-                    }
-                    TextButton(onClick = { panel = ReaderPanel.None; rectMode = !rectMode }) {
-                        Text(if (rectMode) "退出框选" else "框选")
+                    if (rectMode) {
+                        TextButton(onClick = { rectMode = false }) { Text("退出框选") }
                     }
                     TextButton(onClick = { showChat = true }) { Text("对话") }
+                    Box {
+                        TextButton(onClick = { menuOpen = true }) { Text("⋮") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("目录") },
+                                onClick = { menuOpen = false; rectMode = false; panel = ReaderPanel.Toc },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("搜索全文") },
+                                onClick = { menuOpen = false; rectMode = false; panel = ReaderPanel.Search },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("标注列表") },
+                                onClick = { menuOpen = false; rectMode = false; panel = ReaderPanel.Annotations },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (rectMode) "退出框选" else "矩形框选") },
+                                onClick = { menuOpen = false; panel = ReaderPanel.None; rectMode = !rectMode },
+                            )
+                        }
+                    }
                 },
             )
         },

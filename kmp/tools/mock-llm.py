@@ -27,7 +27,10 @@ class Handler(BaseHTTPRequestHandler):
         messages = body.get("messages", [])
         has_tool_result = bool(messages) and messages[-1].get("role") == "tool"
         system = " ".join(m.get("content", "") for m in messages if m.get("role") == "system")
-        print("REQ has_context=%s system_len=%d" % ("引用" in system, len(system)), flush=True)
+        # The mention injection is "用户这次引用了以下内容："; the plain word 引用 also appears in
+        # the built-in system prompt, so match the marker rather than the word.
+        context_marker = "用户这次引用了以下内容"
+        print("REQ has_context=%s system_len=%d" % (context_marker in system, len(system)), flush=True)
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

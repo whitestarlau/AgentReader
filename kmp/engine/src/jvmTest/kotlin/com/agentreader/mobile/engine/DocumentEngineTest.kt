@@ -60,7 +60,12 @@ class DocumentEngineTest {
             // A PDF is one chapter: the UI must label hits by page, not "第 1 章".
             assertEquals(null, hits.first().chapter)
             assertEquals(null, hits.first().pageInChapter)
-            assertTrue(hits.first().quads.isNotEmpty())
+            assertEquals(true, hits.first().quads.isNotEmpty())
+            // The list shows a window of page text, not just the matched word.
+            assertTrue(
+                hits.first().snippet.contains("needle") && hits.first().snippet.length > 20,
+                hits.first().snippet,
+            )
         }
     }
 

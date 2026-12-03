@@ -93,9 +93,12 @@ class ConversationStore(
     fun append(docId: String, convId: String, message: StoredMessage) {
         val path = chatPath(docId, convId)
         fs.createDirectories(path.parent!!)
-        fs.appendingSink(path).buffer().use { sink ->
+        val sink = fs.appendingSink(path).buffer()
+        try {
             sink.writeUtf8(lineJson.encodeToString(StoredMessage.serializer(), message))
             sink.writeUtf8("\n")
+        } finally {
+            sink.close()
         }
         val now = message.timestamp
         writeConversations(docId, list(docId).map { if (it.id == convId) it.copy(updatedAt = now) else it })

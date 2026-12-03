@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -70,7 +71,6 @@ fun ChatScreen(
     }
     var menuOpen by remember { mutableStateOf(false) }
     var exportOpen by remember { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var renameDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -93,41 +93,6 @@ fun ChatScreen(
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
                     Box {
-                        TextButton(onClick = { exportOpen = true }) { Text("导出") }
-                        DropdownMenu(expanded = exportOpen, onDismissRequest = { exportOpen = false }) {
-                            for (format in com.agentreader.mobile.ai.ChatExportFormat.values()) {
-                                DropdownMenuItem(
-                                    text = { Text(format.name) },
-                                    onClick = {
-                                        exportOpen = false
-                                        controller.export(format)?.let { file -> onExport?.invoke(file) }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    TextButton(onClick = { controller.newConversation() }) { Text("新建") }
-                    Box {
-                        TextButton(onClick = { overflowOpen = true }) { Text("…") }
-                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("重命名") },
-                                onClick = {
-                                    overflowOpen = false
-                                    renameDraft = controller.active?.title.orEmpty()
-                                    renameOpen = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除") },
-                                onClick = {
-                                    overflowOpen = false
-                                    controller.deleteActive()
-                                },
-                            )
-                        }
-                    }
-                    Box {
                         TextButton(onClick = { menuOpen = true }) { Text("会话") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             for (conversation in controller.conversations) {
@@ -136,6 +101,43 @@ fun ChatScreen(
                                     onClick = {
                                         menuOpen = false
                                         controller.select(conversation)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { exportOpen = true }) { Text("⋮") }
+                        DropdownMenu(expanded = exportOpen, onDismissRequest = { exportOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("新建对话") },
+                                onClick = {
+                                    exportOpen = false
+                                    controller.newConversation()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("重命名对话") },
+                                onClick = {
+                                    exportOpen = false
+                                    renameDraft = controller.active?.title.orEmpty()
+                                    renameOpen = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("删除对话") },
+                                onClick = {
+                                    exportOpen = false
+                                    controller.deleteActive()
+                                },
+                            )
+                            HorizontalDivider()
+                            for (format in com.agentreader.mobile.ai.ChatExportFormat.values()) {
+                                DropdownMenuItem(
+                                    text = { Text("导出 ${format.name}") },
+                                    onClick = {
+                                        exportOpen = false
+                                        controller.export(format)?.let { file -> onExport?.invoke(file) }
                                     },
                                 )
                             }

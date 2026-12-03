@@ -150,6 +150,65 @@ class SyncEngineTest {
     }
 
     @Test
+    fun firstSyncNeverUploadsLocalOnlyOrSecretSettings() = runTest {
+        val a = device("A")
+        a.settings.writeValues(
+            mapOf(
+                "ocrLang" to "eng",
+                "syncEndpoint" to "https://dav.example.com/",
+                "syncPassword" to "s3cret-app-password",
+                "aiApiKey" to "sk-live-123",
+                "webSearchApiKey" to "tvly-123",
+            ),
+        )
+
+        a.engine.sync()
+
+        val body = backend.files.getValue("settings/state.json").decodeToString()
+        assertTrue(body.contains("ocrLang"), body)
+        assertTrue(body.contains("syncEndpoint"), body)
+        assertTrue(!body.contains("s3cret-app-password"), body)
+        assertTrue(!body.contains("sk-live-123"), body)
+        assertTrue(!body.contains("tvly-123"), body)
+        // The local file keeps them: they are device-only, not deleted.
+        assertEquals("s3cret-app-password", a.settings.readValues()["syncPassword"])
+        assertEquals("sk-live-123", a.settings.readValues()["aiApiKey"])
+    }
+
+    @Test
+    fun locallyEditedSettingWinsBecauseItCarriesAStamp() = runTest {
+        val a = device("A")
+        val b = device("B")
+        a.settings.writeValues(mapOf("ocrLang" to "eng"))
+        a.engine.sync()
+        b.engine.sync()
+        assertEquals("eng", b.settings.readValues()["ocrLang"])
+
+        // What the settings screen does on save: write, stamping what changed.
+        val values = a.settings.readValues().toMutableMap()
+        values["ocrLang"] = "chi_sim"
+        a.settings.writeValuesChanging(values, HlcClock("A"))
+
+        a.engine.sync()
+        b.engine.sync()
+
+        assertEquals("chi_sim", b.settings.readValues()["ocrLang"])
+    }
+
+    @Test
+    fun unstampedLocalSettingIsStampedOnFirstSync() = runTest {
+        val a = device("A")
+        a.settings.writeValues(mapOf("ocrLang" to "eng"))
+
+        a.engine.sync()
+
+        assertTrue(a.settings.readStamps().containsKey("ocrLang"))
+        val body = backend.files.getValue("settings/state.json").decodeToString()
+        assertTrue(body.contains("\"mtimes\""), body)
+        assertTrue(body.contains("\"ocrLang\""), body)
+    }
+
+    @Test
     fun deletingABookOnOneDeviceDeletesItOnTheOther() = runTest {
         val a = device("A")
         val b = device("B")
