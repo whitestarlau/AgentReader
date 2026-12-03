@@ -4,7 +4,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.ImageComposeScene
+import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -102,6 +104,9 @@ fun main(args: Array<String>) {
         ) {
             val state = rememberReaderAppState(engine)
             val scope = rememberCoroutineScope()
+            val pick: () -> Unit = {
+                scope.launch { pickFile(window)?.let { (name, bytes) -> state.import(name, bytes) } }
+            }
             LaunchedEffect(openPath) {
                 val file = openPath?.let { runCatching { File(it) }.getOrNull() } ?: return@LaunchedEffect
                 runCatching { file.name to file.readBytes() }.getOrNull()?.let { (name, bytes) ->
@@ -114,6 +119,7 @@ fun main(args: Array<String>) {
                 aiSettings = aiSettings,
                 aiConfig = aiConfig,
                 webSearchConfig = webSearchConfig,
+                initialLayout = KiteDocLayout.Continuous(Orientation.Vertical),
                 onPickFile = {
                     scope.launch {
                         pickFile(window)?.let { (name, bytes) -> state.import(name, bytes) }
@@ -152,6 +158,7 @@ private fun renderToPng(dataDir: Path, out: Path, docIndex: Int?): Int {
                 state = state,
                 syncController = null,
                 aiSettings = null,
+                initialLayout = KiteDocLayout.Continuous(Orientation.Vertical),
                 onPickFile = {},
             )
         }

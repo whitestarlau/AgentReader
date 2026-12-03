@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -93,6 +94,8 @@ fun AgentReaderApp(
     aiConfig: () -> AiConfig? = { null },
     webSearchConfig: () -> WebSearchConfig? = { null },
     saveFile: ((String, String, ByteArray) -> Unit)? = null,
+    /** Phones page one page at a time; a desktop window is better off scrolling. */
+    initialLayout: KiteDocLayout = KiteDocLayout.Paged(Orientation.Horizontal),
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -118,7 +121,7 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile)
+                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -331,6 +334,7 @@ private fun ReaderScreen(
     aiConfig: () -> AiConfig?,
     webSearchConfig: () -> WebSearchConfig?,
     saveFile: ((String, String, ByteArray) -> Unit)?,
+    initialLayout: KiteDocLayout,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
@@ -348,6 +352,7 @@ private fun ReaderScreen(
     var showChat by remember { mutableStateOf(false) }
     var quoteForChat by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var layout by remember(doc.meta.id) { mutableStateOf(initialLayout) }
     val chatController = remember(doc.meta.id) {
         ChatController(
             library = state.engine.library,
@@ -423,6 +428,28 @@ private fun ReaderScreen(
                                 text = { Text(if (rectMode) "退出框选" else "矩形框选") },
                                 onClick = { menuOpen = false; panel = ReaderPanel.None; rectMode = !rectMode },
                             )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("单页翻页") },
+                                onClick = {
+                                    menuOpen = false
+                                    layout = KiteDocLayout.Paged(Orientation.Horizontal)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("双页对开") },
+                                onClick = {
+                                    menuOpen = false
+                                    layout = KiteDocLayout.Spread(Orientation.Horizontal)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("连续滚动") },
+                                onClick = {
+                                    menuOpen = false
+                                    layout = KiteDocLayout.Continuous(Orientation.Vertical)
+                                },
+                            )
                         }
                     }
                 },
@@ -433,7 +460,7 @@ private fun ReaderScreen(
             KiteDocView(
                 state = view,
                 modifier = Modifier.fillMaxSize(),
-                layout = KiteDocLayout.Paged(Orientation.Horizontal),
+                layout = layout,
                 colors = KiteDocViewColors(
                     pageBackground = Color.White,
                     viewportBackground = Color(0xFF1A1A1A),

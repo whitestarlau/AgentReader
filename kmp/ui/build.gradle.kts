@@ -39,7 +39,8 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
-            implementation(libs.kitepdf.compose.viewer)
+            // KiteDocLayout / KiteBookmark appear in the composables' public signatures.
+            api(libs.kitepdf.compose.viewer)
             implementation(libs.kotlinx.coroutines.core)
         }
         jvmMain.dependencies {
