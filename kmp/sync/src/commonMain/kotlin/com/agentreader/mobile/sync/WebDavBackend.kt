@@ -13,6 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPath
+import kotlinx.coroutines.delay
 import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import kotlin.io.encoding.Base64
@@ -34,12 +35,34 @@ data class RemoteEntry(
     val lastModified: String?,
 )
 
+/**
+ * How many times a retryable failure (network blip, 5xx, 429) is retried, and how long to wait.
+ * Real WebDAV providers rate-limit aggressively (坚果云 answers 429 when a sync lists a large
+ * tree), so a single attempt is not enough; a runaway loop is worse, hence the cap.
+ */
+data class RetryPolicy(
+    val maxAttempts: Int = 4,
+    val baseDelayMs: Long = 400,
+    val maxDelayMs: Long = 8_000,
+) {
+    /** Exponential backoff: 400, 800, 1600 ms … capped at [maxDelayMs]. */
+    fun delayFor(attempt: Int): Long {
+        var delay = baseDelayMs
+        repeat((attempt - 1).coerceAtLeast(0)) {
+            delay = if (delay >= maxDelayMs) maxDelayMs else delay * 2
+        }
+        return delay.coerceAtMost(maxDelayMs)
+    }
+}
+
 /** A classified backend failure, the same codes the desktop app's sync engine switches on. */
 class SyncFailure(
     val code: String,
     message: String,
     val status: Int? = null,
     val retryable: Boolean = false,
+    /** From `Retry-After`, when the server told us how long to wait. */
+    val retryAfterMs: Long? = null,
 ) : Exception(message)
 
 /**
@@ -65,6 +88,9 @@ class WebDavBackend(
     private val rootName: String = "AgentReader",
     username: String = "",
     @Suppress("UNUSED_PARAMETER") password: String = "",
+    private val retry: RetryPolicy = RetryPolicy(),
+    /** Injected so tests can assert the backoff without sleeping. */
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) : SyncBackend {
 
     private val base: String = endpoint.trimEnd('/') + "/" + rootName.trim('/') + "/"
@@ -142,6 +168,27 @@ class WebDavBackend(
         acceptExisting: Boolean = false,
         configure: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {},
     ): HttpResponse? {
+        var attempt = 1
+        while (true) {
+            try {
+                return executeOnce(method, path, body, acceptMissing, acceptConflict, acceptExisting, configure)
+            } catch (failure: SyncFailure) {
+                if (!failure.retryable || attempt >= retry.maxAttempts) throw failure
+                sleep(failure.retryAfterMs ?: retry.delayFor(attempt))
+                attempt++
+            }
+        }
+    }
+
+    private suspend fun executeOnce(
+        method: String,
+        path: String,
+        body: ByteArray?,
+        acceptMissing: Boolean,
+        acceptConflict: Boolean,
+        acceptExisting: Boolean,
+        configure: io.ktor.client.request.HttpRequestBuilder.() -> Unit,
+    ): HttpResponse? {
         val url = base + path.trim('/').encodeURLPath()
         val response = try {
             client.request(url) {
@@ -162,7 +209,7 @@ class WebDavBackend(
         if (acceptMissing && status == 404) return null
         if (acceptExisting && (status == 405 || status == 409)) return response
         if (acceptConflict && status == 412) return response
-        throw failureFor(status)
+        throw failureFor(status, response)
     }
 
     private fun relativePath(href: String): String? {
@@ -173,6 +220,18 @@ class WebDavBackend(
         }
         if (!pathOnly.startsWith(basePath)) return null
         return pathOnly.removePrefix(basePath).trimEnd('/').ifEmpty { null }
+    }
+
+    private fun failureFor(status: Int, response: HttpResponse): SyncFailure {
+        val retryAfter = response.headers[HttpHeaders.RetryAfter]?.trim()
+        val retryAfterMs = when {
+            retryAfter == null -> null
+            retryAfter.all { it.isDigit() } -> retryAfter.toLongOrNull()?.times(1000)
+            else -> null // HTTP-date form: fall back to our own backoff.
+        }
+        return failureFor(status).let { base ->
+            if (base.retryable) SyncFailure(base.code, base.message ?: "", base.status, true, retryAfterMs) else base
+        }
     }
 
     private fun failureFor(status: Int): SyncFailure = when (status) {

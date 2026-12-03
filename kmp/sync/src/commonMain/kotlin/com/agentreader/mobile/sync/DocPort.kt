@@ -1,5 +1,6 @@
 package com.agentreader.mobile.sync
 
+import com.agentreader.mobile.engine.writeAtomicallyUtf8
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.systemFileSystem
 import kotlinx.serialization.json.Json
@@ -107,7 +108,7 @@ class DocPort(private val fs: FileSystem = systemFileSystem()) {
             val text = if (messages.isEmpty()) "" else {
                 messages.joinToString(separator = "\n") { json.encodeToString(JsonObject.serializer(), it) } + "\n"
             }
-            fs.write(chatDir / "$convId.jsonl") { writeUtf8(text) }
+            fs.writeAtomicallyUtf8(chatDir / "$convId.jsonl", text)
         }
     }
 
@@ -139,7 +140,7 @@ class DocPort(private val fs: FileSystem = systemFileSystem()) {
     }
 
     private fun writeJson(path: Path, element: JsonElement) {
-        fs.write(path) { writeUtf8(json.encodeToString(JsonElement.serializer(), element)) }
+        fs.writeAtomicallyUtf8(path, json.encodeToString(JsonElement.serializer(), element))
     }
 }
 

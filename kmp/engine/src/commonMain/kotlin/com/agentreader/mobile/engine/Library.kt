@@ -11,7 +11,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okio.Buffer
 import okio.ByteString.Companion.toByteString
+import okio.HashingSource
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
@@ -48,6 +50,9 @@ class Library(
 
     init {
         fs.createDirectories(root)
+        // A crash between "write the working copy" and "rename it over the target" leaves a
+        // *.wip behind; the real files are intact, so sweeping them up is safe and cheap.
+        runCatching { fs.cleanStaleTempFiles(root) }
     }
 
     fun docDir(id: String): Path = root / id
@@ -82,7 +87,7 @@ class Library(
         fs.list(dir)
             .filter { it.name.startsWith("original.") }
             .forEach { fs.delete(it, mustExist = false) }
-        fs.write(dir / "original.$ext") { write(bytes) }
+        fs.writeAtomically(dir / "original.$ext", bytes)
     }
 
     fun originalFile(id: String): Path? {
@@ -96,6 +101,50 @@ class Library(
      * bytes twice returns the existing entry (the content hash is the identity), matching the
      * desktop app's `library:import` and its `docId = sha256(bytes)[0..16]` convention.
      */
+    /**
+     * Imports a file that is already on disk, without holding it in memory. Phone pickers hand
+     * over anything from a 200 KB article to a 400 MB scan, so the byte-array overload is only for
+     * small payloads (tests, sync downloads); this one streams: hash the source, then copy it to a
+     * working file and rename it into place.
+     */
+    fun import(fileName: String, source: Path, now: Long = currentTimeMillis()): DocMeta {
+        val hash = fs.read(source) {
+            // No `use {}`: on Kotlin/Native `use` needs AutoCloseable, which okio's Closeable is
+            // not. The hashing wrapper owns nothing else, and `fs.read` closes the file handle.
+            val hashing = HashingSource.sha256(this)
+            val buffer = Buffer()
+            while (hashing.read(buffer, 64L * 1024) != -1L) buffer.clear()
+            hashing.hash.hex().take(16)
+        }
+        readMeta(hash)?.let { return it }
+
+        val ext = extensionFor(fileName, fs.metadata(source).size ?: 0L)
+        val dir = docDir(hash)
+        fs.createDirectories(dir)
+        val target = dir / "original.$ext"
+        val working = dir / ("original.$ext" + ATOMIC_TEMP_SUFFIX)
+        try {
+            fs.copy(source, working)
+            fs.atomicMove(working, target)
+        } catch (t: Throwable) {
+            runCatching { fs.delete(working, mustExist = false) }
+            throw t
+        }
+        if (!fs.exists(dir / ANNOTATIONS_JSON)) {
+            fs.writeAtomicallyUtf8(dir / ANNOTATIONS_JSON, "[]")
+        }
+        val meta = DocMeta(
+            id = hash,
+            title = fileName,
+            ext = ext,
+            hash = hash,
+            importedAt = now,
+            sizeBytes = fs.metadata(target).size ?: 0L,
+        )
+        writeJson(dir / DOC_JSON, json.encodeToString(DocMeta.serializer(), meta))
+        return meta
+    }
+
     fun import(fileName: String, bytes: ByteArray, now: Long = currentTimeMillis()): DocMeta {
         val hash = bytes.toByteString().sha256().hex().take(16)
         readMeta(hash)?.let { return it }
@@ -103,9 +152,9 @@ class Library(
         val ext = extensionFor(fileName, bytes)
         val dir = docDir(hash)
         fs.createDirectories(dir)
-        fs.write(dir / "original.$ext") { write(bytes) }
+        fs.writeAtomically(dir / "original.$ext", bytes)
         if (!fs.exists(dir / ANNOTATIONS_JSON)) {
-            fs.write(dir / ANNOTATIONS_JSON) { writeUtf8("[]") }
+            fs.writeAtomicallyUtf8(dir / ANNOTATIONS_JSON, "[]")
         }
         val meta = DocMeta(
             id = hash,
@@ -175,9 +224,7 @@ class Library(
     ) {
         val dir = docDir(id)
         if (!fs.exists(dir)) return
-        fs.write(dir / READING_JSON) {
-            writeUtf8(json.encodeToString(ReadingState.serializer(), state))
-        }
+        fs.writeAtomicallyUtf8(dir / READING_JSON, json.encodeToString(ReadingState.serializer(), state))
         val doc = readJson(docDir(id) / DOC_JSON)?.jsonObject ?: return
         val merged = buildJsonObject {
             doc.forEach { (key, value) -> put(key, value) }
@@ -189,9 +236,7 @@ class Library(
         }
         writeJson(dir / DOC_JSON, merged.toString())
         if (unit == "chapter") {
-            fs.write(dir / READER_CHAPTER_JSON) {
-                writeUtf8("""{"chapter":${state.chapter + 1}}""")
-            }
+            fs.writeAtomicallyUtf8(dir / READER_CHAPTER_JSON, """{"chapter":${state.chapter + 1}}""")
         }
     }
 
@@ -206,7 +251,7 @@ class Library(
     fun writeCover(id: String, png: ByteArray) {
         val dir = docDir(id)
         if (!fs.exists(dir)) return
-        fs.write(dir / "cover.png") { write(png) }
+        fs.writeAtomically(dir / "cover.png", png)
     }
 
     // --- internals -------------------------------------------------------------
@@ -227,7 +272,13 @@ class Library(
         (readJson(path) as? JsonArray)?.toList() ?: emptyList()
 
     private fun writeJson(path: Path, text: String) {
-        fs.write(path) { writeUtf8(text) }
+        fs.writeAtomicallyUtf8(path, text)
+    }
+
+    private fun extensionFor(fileName: String, size: Long): String {
+        val fromName = fileName.substringAfterLast('.', "").lowercase()
+        if (fromName in KNOWN_EXTENSIONS) return fromName
+        return "bin"
     }
 
     private fun extensionFor(fileName: String, bytes: ByteArray): String {

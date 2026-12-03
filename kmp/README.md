@@ -37,11 +37,20 @@ export KONAN_DATA_DIR="$PWD/.konan"
 
 首次构建会下载 Gradle、Kotlin/Native、Android platform 36 与 build-tools 36（约 1–2 GB）。
 
+## CI
+
+`.github/workflows/kmp.yml`：JVM 单测 + 桌面宿主编译、Android debug APK、macOS 上的
+iOS framework + Swift typecheck。本地等价命令见上面的「构建」。
+
 ## 约定
 
 - 书库格式与桌面版一致（`library/{docId}/doc.json`、`annotations.json`、`chats/*.jsonl` 等），不转换。
 - `docId = sha256(原始字节) 前 16 位十六进制`，与桌面版相同。
 - 写 JSON 时保留未知字段与 `updatedAt`/`deviceId` 同步戳。
+- **所有改写都走 `writeAtomically`**（同目录 `.wip` → rename）：书库与 Electron 版共用，
+  半截文件等于把书写坏、还会被同步传播。
+- **导入走流式**（`Library.import(fileName, Path)`）：先算 sha256，再 copy 到 `.wip`、rename 落地；
+  手机上的大 PDF 不该整份进内存。
 
 ## 桌面宿主（M5 起步）
 

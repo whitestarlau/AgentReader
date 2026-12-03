@@ -1,5 +1,6 @@
 package com.agentreader.mobile.ai
 
+import com.agentreader.mobile.engine.writeAtomicallyUtf8
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.newUuid
 import com.agentreader.mobile.engine.systemFileSystem
@@ -133,8 +134,6 @@ class ConversationStore(
     private fun writeConversations(docId: String, list: List<ConversationMeta>) {
         val path = conversationsPath(docId)
         fs.createDirectories(path.parent!!)
-        fs.write(path) {
-            writeUtf8(json.encodeToString(ListSerializer(ConversationMeta.serializer()), list))
-        }
+        fs.writeAtomicallyUtf8(path, json.encodeToString(ListSerializer(ConversationMeta.serializer()), list))
     }
 }

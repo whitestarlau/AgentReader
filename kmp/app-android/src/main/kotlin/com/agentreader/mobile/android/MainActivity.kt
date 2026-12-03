@@ -137,12 +137,24 @@ private fun incomingDocument(intent: Intent?): Uri? = when (intent?.action) {
     else -> null
 }
 
+/**
+ * Copies the picked document into the cache and lets the engine stream it into the library.
+ * A phone picker can hand over a 400 MB scan, so the bytes never go through memory in one piece.
+ */
 private fun importFromUri(context: Context, uri: Uri, state: ReaderAppState) {
     val resolver = context.contentResolver
     val name = displayName(context, uri) ?: uri.lastPathSegment ?: "document.pdf"
-    val bytes = runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-        ?: return
-    state.import(name, bytes)
+    val temp = File(context.cacheDir, "import-${System.currentTimeMillis()}-${name.substringAfterLast('/')}")
+    val copied = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            temp.outputStream().use { output -> input.copyTo(output) }
+        }
+    }.isSuccess && temp.length() > 0
+    if (!copied) {
+        runCatching { temp.delete() }
+        return
+    }
+    state.importPath(name, temp.absolutePath, deleteSource = true)
 }
 
 private fun displayName(context: Context, uri: Uri): String? {

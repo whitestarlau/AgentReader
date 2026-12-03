@@ -1,5 +1,7 @@
 package com.agentreader.mobile.engine
 
+import okio.Path.Companion.toPath
+
 import io.github.yuroyami.kitepdf.PdfDocument
 import io.github.yuroyami.kitepdf.PdfPage
 import io.github.yuroyami.kitepdf.core.KiteBookmark
@@ -213,6 +215,10 @@ class DocumentEngine(val library: Library) {
 
     fun import(fileName: String, bytes: ByteArray, now: Long = currentTimeMillis()): DocMeta =
         library.import(fileName, bytes, now)
+
+    /** Streams a file from disk into the library; use this for anything the user picked. */
+    fun importFile(fileName: String, path: String, now: Long = currentTimeMillis()): DocMeta =
+        library.import(fileName, path.toPath(), now)
 
     fun delete(id: String) = library.delete(id)
 

@@ -56,6 +56,27 @@ class ReaderAppState(
         }
     }
 
+    /**
+     * Imports a file that is already on disk (picker / drag-and-drop). The whole book is never
+     * loaded into memory, and [deleteSource] removes the caller's temporary copy afterwards.
+     */
+    fun importPath(fileName: String, path: String, deleteSource: Boolean = false) {
+        scope.launch {
+            busy = true
+            error = null
+            runCatching {
+                val meta = withContext(Dispatchers.Default) { engine.importFile(fileName, path) }
+                if (deleteSource) withContext(Dispatchers.Default) {
+                    runCatching { javaDelete(path) }
+                }
+                refresh()
+                meta
+            }.onSuccess { open(it.id) }
+                .onFailure { error = it.message ?: "导入失败" }
+            busy = false
+        }
+    }
+
     fun open(id: String) {
         scope.launch { openNow(id) }
     }
@@ -126,6 +147,10 @@ class ReaderAppState(
     }
 
     private fun now(): Long = com.agentreader.mobile.engine.currentTimeMillis()
+
+    private fun javaDelete(path: String) {
+        com.agentreader.mobile.engine.deleteFileIfExists(path)
+    }
 }
 
 /** The bookmark a document should reopen at, from the engine's `reading.json` / `doc.json`. */

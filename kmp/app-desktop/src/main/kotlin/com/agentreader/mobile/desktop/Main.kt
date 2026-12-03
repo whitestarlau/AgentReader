@@ -144,7 +144,7 @@ fun main(args: Array<String>) {
         var dropError by remember { mutableStateOf<String?>(null) }
 
         val importFile: () -> Unit = {
-            scope.launch { pickFile(null)?.let { (name, bytes) -> state.import(name, bytes) } }
+            scope.launch { pickFile(null)?.let { (name, path) -> state.importPath(name, path) } }
         }
 
         // A file dropped anywhere on the window is imported; Finder/Explorer hand us AWT file lists.
@@ -162,10 +162,10 @@ fun main(args: Array<String>) {
                             }.getOrNull().orEmpty()
                             event.dropComplete(files.isNotEmpty())
                             val first = files.firstOrNull() ?: return
-                            scope.launch {
-                                runCatching { first.name to first.readBytes() }
-                                    .onSuccess { (name, bytes) -> state.import(name, bytes) }
-                                    .onFailure { dropError = it.message ?: "无法读取 ${first.name}" }
+                            if (first.isFile) {
+                                scope.launch { state.importPath(first.name, first.absolutePath) }
+                            } else {
+                                dropError = "只能拖入文件：${first.name}"
                             }
                         }
                     },
@@ -213,9 +213,7 @@ fun main(args: Array<String>) {
             LaunchedEffect(window) { installDropTarget(window) }
             LaunchedEffect(openPath) {
                 val file = openPath?.let { runCatching { File(it) }.getOrNull() } ?: return@LaunchedEffect
-                runCatching { file.name to file.readBytes() }.getOrNull()?.let { (name, bytes) ->
-                    state.import(name, bytes)
-                }
+                if (file.isFile) state.importPath(file.name, file.absolutePath)
             }
 
             MenuBar {
@@ -496,7 +494,7 @@ fun dataDir(): Path {
 }
 
 /** PDF/EPUB chooser; AWT's FileDialog because it is the native dialog on all three desktops. */
-private suspend fun pickFile(parent: Frame?): Pair<String, ByteArray>? = withContext(Dispatchers.IO) {
+private suspend fun pickFile(parent: Frame?): Pair<String, String>? = withContext(Dispatchers.IO) {
     val dialog = FileDialog(parent, "打开文档", FileDialog.LOAD).apply {
         setFilenameFilter { _, name -> name.endsWith(".pdf", true) || name.endsWith(".epub", true) }
         isVisible = true
@@ -504,7 +502,7 @@ private suspend fun pickFile(parent: Frame?): Pair<String, ByteArray>? = withCon
     val directory = dialog.directory ?: return@withContext null
     val name = dialog.file ?: return@withContext null
     val file = File(directory, name)
-    runCatching { file.name to file.readBytes() }.getOrNull()
+    file.takeIf { it.isFile }?.let { it.name to it.absolutePath }
 }
 
 private fun saveFile(parent: Frame?, name: String, bytes: ByteArray) {

@@ -89,7 +89,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         webSearchConfig = webSearchConfig,
         onPickFile = {
             scope.launch {
-                picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }
+                picker.pick()?.let { (name, path) -> state.importPath(name, path) }
             }
         },
         initialLayout = ReaderLayoutPreference.read(settingsFile).toKiteLayout(),
@@ -115,7 +115,7 @@ class IosDocumentPicker {
     private var delegate: PickerDelegate? = null
 
     @OptIn(ExperimentalForeignApi::class)
-    suspend fun pick(): Pair<String, ByteArray>? = suspendCancellableCoroutine { continuation ->
+    suspend fun pick(): Pair<String, String>? = suspendCancellableCoroutine { continuation ->
         val presenter = topViewController() ?: run {
             continuation.resume(null)
             return@suspendCancellableCoroutine
@@ -129,16 +129,11 @@ class IosDocumentPicker {
             picker.dismissViewControllerAnimated(true, null)
             delegate = null
             if (continuation.isActive) {
-                if (url == null) {
-                    continuation.resume(null)
-                } else {
-                    val data = NSData.dataWithContentsOfURL(url)
-                    continuation.resume(
-                        data?.toByteArray()?.let { bytes ->
-                            (url.lastPathComponent ?: "document") to bytes
-                        },
-                    )
-                }
+                // `asCopy = true` already put the file inside our sandbox, so hand the path on and
+                // let the engine stream it in instead of materialising a whole book in memory.
+                continuation.resume(
+                    url?.path?.let { path -> (url.lastPathComponent ?: "document") to path },
+                )
             }
         }
         delegate = pickerDelegate

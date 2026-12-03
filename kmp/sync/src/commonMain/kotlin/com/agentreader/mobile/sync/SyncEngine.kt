@@ -2,6 +2,7 @@ package com.agentreader.mobile.sync
 
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.systemFileSystem
+import com.agentreader.mobile.engine.writeAtomicallyUtf8
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -88,7 +89,7 @@ class SettingsFile(
 
     private fun write(path: Path, element: JsonElement) {
         fs.createDirectories(path.parent!!)
-        fs.write(path) { writeUtf8(json.encodeToString(JsonElement.serializer(), element)) }
+        fs.writeAtomicallyUtf8(path, json.encodeToString(JsonElement.serializer(), element))
     }
 }
 
@@ -177,7 +178,7 @@ class SyncStore(
 
     private fun write(path: Path, element: JsonElement) {
         fs.createDirectories(path.parent!!)
-        fs.write(path) { writeUtf8(json.encodeToString(JsonElement.serializer(), element)) }
+        fs.writeAtomicallyUtf8(path, json.encodeToString(JsonElement.serializer(), element))
     }
 }
 

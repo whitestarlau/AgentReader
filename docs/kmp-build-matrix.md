@@ -182,6 +182,20 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |
 
+### 基础加固（2026-12-03 晚）
+
+三件「不出彩但出事就麻烦」的事：
+
+| 主题 | 做法 | 验证 |
+| --- | --- | --- |
+| **崩溃安全的写入** | 书库与 Electron 版共用，写坏 `doc.json`/`annotations.json` 等于把书弄坏、还会被同步带出去。新增 `writeAtomically`（同目录 `.wip` → `atomicMove` 覆盖），书库、标注、进度、封面、settings、sync 基线/索引、会话、`chats/*.jsonl` 全部改走它；`Library` 启动时清扫上次中断留下的 `.wip` | `AtomicWriteTest` 6 项：写完不留工作副本、目录自动创建、残留 `.wip` 不影响读取、启动清扫不动真实文件、20 轮读写后数据完好 |
+| **导入不再整个读进内存** | 手机文件选择器可能给 400 MB 扫描件。新增 `Library.import(fileName, source: Path)`：先流式 sha256（okio `HashingSource`），再 copy→temp→atomicMove；`ReaderAppState.importPath()` 承接，Android 先把 SAF 流分块写进 cache 再导入（`deleteSource` 负责清理），桌面/iOS 直接传路径 | `importFromAPathMatchesImportingFromBytes`：id/扩展名/大小/内容一致、同内容改名仍是同一本；模拟器实测 content:// 导入后 library 8 本、cache 目录已清空 |
+| **同步的重试与退避** | 真实网盘会 429/5xx/掉线。`WebDavBackend` 增加 `RetryPolicy(maxAttempts=4, 400ms 起指数退避、上限 8s)`，尊重 `Retry-After`（秒），只对可重试错误重试；4xx（401/403/404/412）一次即失败；`sleep` 可注入 | `WebDavRetryTest` 7 项：503→200 两次退避 400/800ms、429 用 `Retry-After: 2` 等 2000ms、401 与 403 不重试、持续 502 四次后放弃、412 作为「远端已改」信号透传给引擎 |
+
+另外补了 CI：`.github/workflows/kmp.yml` 三条流水线——JVM 单测 + 桌面宿主编译、
+Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
+**本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
+
 ### 三端同步联调（2026-12-03）
 
 用本地 WebDAV（`tools/dav-server.py`）+ 桌面宿主 `--sync-once` + 模拟器，把真实书库跑通：
