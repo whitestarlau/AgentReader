@@ -1,6 +1,8 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.window.ComposeUIViewController
 import com.agentreader.mobile.engine.DocumentEngine
@@ -72,6 +74,13 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
     val state = rememberReaderAppState(engine)
     val scope = rememberCoroutineScope()
     val picker = remember { IosDocumentPicker() }
+    val exporter = remember { IosFileExporter() }
+
+    // Files delivered by other apps land here; on a cold start they wait in IosIncoming.
+    DisposableEffect(state) {
+        IosIncoming.listen { name, bytes -> state.import(name, bytes) }
+        onDispose { IosIncoming.clear() }
+    }
     AgentReaderApp(
         state = state,
         syncController = syncController,
@@ -83,6 +92,9 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
                 picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }
             }
         },
+        initialLayout = ReaderLayoutPreference.read(settingsFile).toKiteLayout(),
+        onLayoutChanged = { mode -> ReaderLayoutPreference.write(settingsFile, mode) },
+        saveFile = { name, _, bytes -> exporter.export(name, bytes) },
     )
 }
 
@@ -156,7 +168,7 @@ private class PickerDelegate(
     }
 }
 
-private fun topViewController(): UIViewController? {
+internal fun topViewController(): UIViewController? {
     val window = UIApplication.sharedApplication.keyWindow
         ?: UIApplication.sharedApplication.windows.firstOrNull() as? UIWindow
         ?: return null
@@ -168,7 +180,7 @@ private fun topViewController(): UIViewController? {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray {
+internal fun NSData.toByteArray(): ByteArray {
     val size = length.toInt()
     if (size == 0) return ByteArray(0)
     val bytesCopy = ByteArray(size)

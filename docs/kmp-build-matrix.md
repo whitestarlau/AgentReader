@@ -147,6 +147,10 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | --- | --- |
 | `:ui:linkDebugFrameworkIosSimulatorArm64` | ✅ 产出 `AgentReaderKit.framework`（含 `MainViewControllerKt.MainViewController()`）；2026-12-03 起该 framework 真正链入 `:ai`/`:sync`，之前 `:ai` 的 JVM-only API 让它一直是断的 |
 | Swift 宿主 typecheck（`swiftc -typecheck`，模拟器 SDK） | ✅ `import AgentReaderKit` 与调用点通过，仅 Kotlin 头文件的 Swift 名称告警 |
+| iOS 导出（对话 Markdown/HTML/JSON） | ✅ `IosFileExporter` 写临时文件后弹 `UIDocumentPickerViewController(forExportingURLs:)`；`saveFile` 已接到 `MainViewController` |
+| iOS 外部文件导入（Files / AirDrop / 邮件） | ✅ `Info.plist` 声明 PDF 与 EPUB 文档类型；`iOSApp.swift` 的 `onOpenURL` → `IosFileExporterKt.handleIncomingFile`；文件用 security-scoped 访问，冷启动时先落在 `IosIncoming` 等 UI 注册后再导入 |
+| iOS 布局偏好 | ✅ 与桌面/Android 同一实现（`ReaderLayoutPreference` + `settings.json`） |
+| iOS 运行验证 | ⛔ 仍缺 iOS 18.5 平台运行时，`xcodebuild` 解析不出 destination；以上 iOS 改动只做到「Kotlin 编译 + Swift typecheck 通过」 |
 | `xcodebuild` 完整构建 | ⛔ 本机未安装 iOS 18.5 平台运行时（`simctl` 无设备），且沙箱禁止 clang 写 `/var/folders/.../org.llvm.clang` 模块缓存；需在装好 iOS 平台、可写用户缓存的机器上跑 `app-ios` 工程 |
 
 结论：Kotlin↔Swift 的接口与工程结构已就位，运行验证受本机环境限制（不是代码问题）。
