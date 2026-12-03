@@ -211,6 +211,7 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | `--render --doc 0` 离屏渲染阅读页 | ✅ 真实 910 页 PDF 第 804 页（含中文表格）、顶栏 `804 / 910`、库中原有高亮按 quads 复现 |
 | 与 Electron 共存 | ✅ 数据目录同源（`~/Library/Application Support/AgentReader`），`doc.json`/`annotations.json` 双向可读；测试用 `AGENTREADER_DATA_DIR` 指到书库副本，未改动真实数据 |
 | AWT 文件对话框（导入/导出） | 已接 `FileDialog`；窗口被系统挡住时无法截图确认交互，需人工点一次 |
+| 阅读布局切换（单页 / 双页对开 / 连续滚动） | ✅ 桌面离屏渲染 + 模拟器均验证：桌面默认纵向连续滚动（满宽），手机默认横向单页；切换后标注高亮、页码标签都正确。双页对开在竖屏手机上页面偏小，适合平板/桌面 |
 
 已知未做：桌面菜单栏/快捷键、拖放导入、多窗口、jpackage 打包产物（`packageDmg` 等随 M5 收尾）。
 
