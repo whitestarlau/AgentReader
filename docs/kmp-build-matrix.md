@@ -68,6 +68,7 @@ export KONAN_DATA_DIR="$PWD/.konan"              # 同上
 | `kotlin-android` 插件直接报错 | AGP 9 内置 Kotlin，禁止再应用该插件 | 只应用 `com.android.application` + Compose Compiler 插件 |
 | `Starting in Kotlin 2.0, the Compose Compiler Gradle plugin is required` | `buildFeatures.compose = true` 需要编译器插件 | 在 app 模块应用 `org.jetbrains.kotlin.plugin.compose` |
 | androidx/core 1.19、compose 1.13 要求 compileSdk ≥ 37.1 | KMP 与 Compose 1.13 的 Android 依赖基线 | `compileSdk { version = release(37) { minorApiLevel = 2 } }` |
+| `:ui:linkDebugFrameworkIosSimulatorArm64` 在 `:ai` 处整片报错（`sortedMapOf`、`AutoCloseable.use`、`Cannot infer type for R`） | `:ai` 的 commonMain 用了 JVM 独有 stdlib；`:ai` 虽声明了 iOS target，但之前没有任何 iOS 产物把它链进来，Android/JVM 构建看不出来 | 改成 `mutableMapOf` + `sortedBy`、`try { } finally { sink.close() }`。**结论：加了共享模块就要跑一次 iOS framework 链接**，否则 JVM-only API 会一直潜伏 |
 
 ## 5. 已验证的引擎行为（JVM）
 
@@ -144,7 +145,7 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 
 | 项 | 结果 |
 | --- | --- |
-| `:ui:linkDebugFrameworkIosSimulatorArm64` | ✅ 产出 `AgentReaderKit.framework`（含 `MainViewControllerKt.MainViewController()`） |
+| `:ui:linkDebugFrameworkIosSimulatorArm64` | ✅ 产出 `AgentReaderKit.framework`（含 `MainViewControllerKt.MainViewController()`）；2026-12-03 起该 framework 真正链入 `:ai`/`:sync`，之前 `:ai` 的 JVM-only API 让它一直是断的 |
 | Swift 宿主 typecheck（`swiftc -typecheck`，模拟器 SDK） | ✅ `import AgentReaderKit` 与调用点通过，仅 Kotlin 头文件的 Swift 名称告警 |
 | `xcodebuild` 完整构建 | ⛔ 本机未安装 iOS 18.5 平台运行时（`simctl` 无设备），且沙箱禁止 clang 写 `/var/folders/.../org.llvm.clang` 模块缓存；需在装好 iOS 平台、可写用户缓存的机器上跑 `app-ios` 工程 |
 
@@ -168,14 +169,35 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | Markdown 渲染 | ✅ 加粗/斜体/行内 code/代码块/列表/引用均按样式显示 |
 | 导出 Markdown | ✅ SAF 保存到 `Download/joss-10644-默认对话.md`，内容含 frontmatter、`## 你`、工具 `<details>` 与工具结果引用 |
 | 导出 HTML / JSON | 单测覆盖转义与结构；未逐一走 SAF |
-| 输入 `@P1` | ✅ 候选条出现「第 1 页」；选中后发送，假模型日志 `has_context=True`（system_len 1737） |
-| 会话重命名/删除 | 菜单可见；store 层有单测；UI 保存按钮在自动化里未点通，需手动确认 |
+| 输入 `@` | ✅ 候选条出现「第 1 页…第 5 页」；选中后发送，假模型日志 `has_context=True`（system_len 1155→1777）。假模型的判定改成匹配注入标记「用户这次引用了以下内容」，不再被系统提示词里的「引用」二字误判 |
+| 会话重命名/删除 | ✅ 「⋮ → 重命名对话」输入 `paper notes` 保存后顶栏与 `conversations.json` 同步更新 |
 | 联网搜索设置 | ✅ 开关 + 后端 + Key 写入 `settings.json`（`webSearchEnabled=1`、`duckduckgo`） |
 | 工具调用 | ✅ 假模型要求 `web_search`，应用执行并回传错误（模拟器无外网：`Failed to connect to html.duckduckgo.com`） |
 | 真实搜索 | 单测覆盖 Tavily/DDG 解析与本机连通性以外的逻辑；需真机或有网环境验证 |
 | 勾选「同时同步原书」 | ✅ 远端出现 `books/{书名} [{docId}].{ext}`（3 本） |
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |
+
+### 全量回归与修整（2026-12-03，M3 收尾）
+
+一轮模拟器回归（书架 → PDF/EPUB → 目录/搜索/标注/框选 → 对话/Markdown/导出/@ 提及 → 设置 → 云同步）后发现并修掉：
+
+| 问题 | 性质 | 处理 |
+| --- | --- | --- |
+| 设置页是不可滚动的 `Column`，「云同步」以下的字段完全够不着 | 阻塞级 | 拆成 AI / 云同步两 Tab，各自 `verticalScroll`；实测可滚到「开始同步」 |
+| 首次同步（`remote == null`）绕过 `SettingsSanitizer` | **安全 bug**：WebDAV 密码、AI Key、搜索 Key 原样写进 `settings/state.json` | 该分支也净化；实测远端 values 不再含三把钥匙，本地仍保留 |
+| 设置改动不带同步戳 | 合并只能按「远端赢」 | `SettingsFile.writeValuesChanging()` 按变更打戳；AI 设置保存与同步配置改走它；引擎兜底给无戳键补戳。新增 3 项单测 |
+| 阅读页 5 个文字按钮把标题压成 `j...`；对话页 6 个按钮同样 | 可用性 | 顶栏收敛为「对话 / 会话 + ⋮」，其余进溢出菜单 |
+| 搜索面板不聚焦、键盘不弹、要手点输入框 | 可用性 | `FocusRequester` + `LocalSoftwareKeyboardController` + `imeAction=Search`，并显示「找到 N 处」 |
+| 搜索结果只有匹配词，列表是一串 `climate` | 可用性 | 引擎按页重定位取前后 70 字上下文，同页多命中用游标错开 |
+| 书架只有文字行，没有封面（桌面版有） | 一致性 | 自适应封面网格；`engine.cover()` 首次生成 `library/{docId}/cover.png` 后命中缓存；`⋮` 菜单（打开/删除，删除带确认） |
+| 书架顺序随最近阅读变化 | 注意 | 自动化点按要按标题定位而不是固定坐标（本轮踩了两次） |
+
+同时确认仍然正常的：PDF 翻页与进度恢复、目录（空标题用页首行兜底）、搜索跳转与命中高亮、
+矩形框选（`type:"rect"` + 框内原文）、标注列表、EPUB 章节翻页与既有高亮还原、
+对话流式 + `read_page` 工具、Markdown 渲染、SAF 导出 Markdown、`@` 提及上下文注入、会话重命名、云同步推送/原书上传。
+
+仍只能真机验证：长按划词高亮（adb 合成手势触发不了 KitePDF 的长按选区）。
 
 ## 7. 下一步（按计划）
 
