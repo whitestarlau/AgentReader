@@ -1,7 +1,8 @@
 package com.agentreader.mobile.sync
 
 import com.agentreader.mobile.engine.Library
-import okio.ByteString.Companion.toByteString
+import okio.HashingSink
+import okio.buffer
 
 /** What happened to one original file, so the sync report can say "uploaded / skipped / failed". */
 sealed interface TransferResult {
@@ -20,25 +21,32 @@ sealed interface TransferResult {
  * A download verifies the content hash against the doc id, so a half-uploaded or rewritten
  * file never replaces the local original.
  *
- * Transfers currently go through a `ByteArray` end to end, so [maxBytes] keeps a 400 MB scan from
- * turning a sync into an out-of-memory crash: the book is skipped and reported instead. Streaming
- * (Ktor channel ↔ okio) is the real fix and is tracked in `docs/kmp-plan.md`.
+ * Both directions stream (Ktor channel ↔ okio), so a 400 MB scan costs a buffer, not a copy of the
+ * whole file in memory. [maxBytes] is a guard for hosts that want a cap (0 = no cap); the real
+ * limit is on the reading side, where opening a document still needs it in memory.
  */
 class BookTransfer(
     private val backend: SyncBackend,
     private val library: Library,
-    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+    private val maxBytes: Long = 0L,
 ) {
     suspend fun upload(docId: String): TransferResult {
         val meta = library.meta(docId) ?: return TransferResult.Failed("找不到这本书的元数据")
-        val size = library.sizeOf(docId)
-        if (size == null) return TransferResult.Skipped("本机没有原书")
-        if (size > maxBytes) return TransferResult.Skipped("原书 ${humanSize(size)} 超过 ${humanSize(maxBytes)}，本次未上传")
-        val bytes = library.readBytes(docId) ?: return TransferResult.Failed("读取原书失败")
+        val size = library.sizeOf(docId) ?: return TransferResult.Skipped("本机没有原书")
+        if (maxBytes > 0 && size > maxBytes) {
+            return TransferResult.Skipped("原书 ${humanSize(size)} 超过 ${humanSize(maxBytes)}，本次未上传")
+        }
         val ext = meta.ext ?: "pdf"
         return runCatching {
             backend.mkdir("books")
-            backend.put("books/${remoteName(meta.displayTitle(), docId, ext)}", bytes)
+            val source = library.openOriginalSource(docId)
+                ?: return TransferResult.Failed("读取原书失败")
+            // No `use {}`: Kotlin/Native's `use` wants AutoCloseable, which okio's Closeable is not.
+            try {
+                backend.putFrom("books/${remoteName(meta.displayTitle(), docId, ext)}", source, length = size)
+            } finally {
+                runCatching { source.close() }
+            }
             TransferResult.Success
         }.getOrElse { TransferResult.Failed(it.message ?: "上传失败") }
     }
@@ -52,16 +60,35 @@ class BookTransfer(
             ?: entries.firstOrNull { it.path.substringAfterLast('/') == "$docId.$ext" }
             ?: return TransferResult.Failed("远端没有这本书的原书")
         val remoteSize = match.size
-        if (remoteSize != null && remoteSize > maxBytes) {
+        if (maxBytes > 0 && remoteSize != null && remoteSize > maxBytes) {
             return TransferResult.Skipped("原书 ${humanSize(remoteSize)} 超过 ${humanSize(maxBytes)}，本次未下载")
         }
-        val bytes = backend.get(match.path) ?: return TransferResult.Failed("下载失败")
-        if (bytes.toByteString().sha256().hex().take(16) != docId) {
-            return TransferResult.Failed("校验失败：远端文件与书籍指纹不符")
-        }
         val actualExt = match.path.substringAfterLast('.', ext)
+        // Stream into a working copy while hashing it: a truncated download or a rewritten remote
+        // file must never replace the original the user already has.
         return runCatching {
-            library.writeOriginal(docId, bytes, actualExt)
+            val sink = library.beginOriginalWrite(docId, actualExt)
+                ?: return TransferResult.Failed("无法写入原书")
+            val hashing = HashingSink.sha256(sink)
+            val buffered = hashing.buffer()
+            val found = try {
+                backend.getTo(match.path, buffered)
+            } catch (t: Throwable) {
+                runCatching { buffered.close() }
+                library.abortOriginalWrite(docId, actualExt)
+                throw t
+            }
+            buffered.close()
+            if (!found) {
+                library.abortOriginalWrite(docId, actualExt)
+                return TransferResult.Failed("下载失败")
+            }
+            val digest = hashing.hash.hex().take(16)
+            if (digest != docId) {
+                library.abortOriginalWrite(docId, actualExt)
+                return TransferResult.Failed("校验失败：远端文件与书籍指纹不符")
+            }
+            library.commitOriginalWrite(docId, actualExt)
             TransferResult.Success
         }.getOrElse { TransferResult.Failed(it.message ?: "写入原书失败") }
     }
@@ -70,9 +97,6 @@ class BookTransfer(
         if (bytes >= 1024 * 1024) "${bytes / (1024 * 1024)} MB" else "${bytes / 1024} KB"
 
     companion object {
-        /** ~150 MB: what a phone can hold in one `ByteArray` while it is already holding a book. */
-        const val DEFAULT_MAX_BYTES: Long = 150L * 1024 * 1024
-
         /** Windows-safe, and never empty; the doc id keeps it unique. */
         fun remoteName(title: String, docId: String, ext: String): String {
             val safe = title

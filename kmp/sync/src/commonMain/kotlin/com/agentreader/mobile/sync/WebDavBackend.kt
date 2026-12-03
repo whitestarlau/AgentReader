@@ -11,13 +11,24 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPath
 import kotlinx.coroutines.delay
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.writeFully
 import kotlinx.io.readByteArray
+import okio.Buffer
+import okio.BufferedSink
+import okio.BufferedSource
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+
+/** 64 KB: big enough to keep the syscall/HTTP-frame overhead down, small enough to stay cache-friendly. */
+private const val STREAM_CHUNK = 64 * 1024
 
 /** The platform HTTP client for sync (OkHttp on Android/JVM, Darwin on iOS). */
 internal expect fun createSyncHttpClient(): HttpClient
@@ -76,6 +87,34 @@ interface SyncBackend {
     suspend fun delete(path: String)
     suspend fun mkdir(path: String)
     suspend fun move(from: String, to: String)
+
+    /**
+     * Streams a remote file into [sink] and returns false when it does not exist.
+     *
+     * Originals are books, not notes: materialising a 400 MB scan as a `ByteArray` is how a sync
+     * turns into an out-of-memory crash on a phone. Backends that cannot stream may keep the
+     * default, which is correct but memory-hungry — [WebDavBackend] overrides both directions.
+     */
+    suspend fun getTo(path: String, sink: BufferedSink): Boolean {
+        val bytes = get(path) ?: return false
+        sink.write(bytes)
+        return true
+    }
+
+    /**
+     * Streams [source] (exactly [length] bytes when known) to [path].
+     * Same rule as [getTo]: overriding this is what keeps a large book out of memory.
+     */
+    suspend fun putFrom(
+        path: String,
+        source: BufferedSource,
+        length: Long? = null,
+        ifMatch: String? = null,
+        ifNoneMatchAny: Boolean = false,
+    ): String? {
+        val bytes = source.readByteArray()
+        return put(path, bytes, ifMatch, ifNoneMatchAny)
+    }
 }
 
 /**
@@ -113,7 +152,7 @@ class WebDavBackend(
             |<D:propfind xmlns:D="DAV:"><D:prop>
             |<D:getcontentlength/><D:getlastmodified/><D:getetag/><D:resourcetype/>
             |</D:prop></D:propfind>""".trimMargin()
-        val response = execute("PROPFIND", requestPath, body = body.encodeToByteArray()) {
+        val response = execute("PROPFIND", requestPath, content = ByteArrayContent(body.encodeToByteArray())) {
             header("Depth", "1")
             header(HttpHeaders.ContentType, "application/xml; charset=utf-8")
         } ?: throw SyncFailure("server", "PROPFIND 没有返回内容")
@@ -130,14 +169,59 @@ class WebDavBackend(
         return response.readBytes()
     }
 
+    override suspend fun getTo(path: String, sink: BufferedSink): Boolean {
+        val response = execute("GET", path, acceptMissing = true) ?: return false
+        val channel = response.bodyAsChannel()
+        val chunk = ByteArray(STREAM_CHUNK)
+        while (true) {
+            val read = channel.readAvailable(chunk, 0, chunk.size)
+            if (read == -1) break
+            if (read > 0) sink.write(chunk, 0, read)
+        }
+        sink.flush()
+        return true
+    }
+
+    override suspend fun putFrom(
+        path: String,
+        source: BufferedSource,
+        length: Long?,
+        ifMatch: String?,
+        ifNoneMatchAny: Boolean,
+    ): String? {
+        val content = object : OutgoingContent.WriteChannelContent() {
+            override val contentType: ContentType = ContentType.Application.OctetStream
+            override val contentLength: Long? = length
+
+            override suspend fun writeTo(channel: ByteWriteChannel) {
+                val buffer = Buffer()
+                while (true) {
+                    val read = source.read(buffer, STREAM_CHUNK.toLong())
+                    if (read == -1L) break
+                    channel.writeFully(buffer.readByteArray())
+                }
+                channel.flush()
+            }
+        }
+        val response = execute(
+            method = "PUT",
+            path = path,
+            content = content,
+            acceptConflict = true,
+        ) {
+            ifMatch?.let { header(HttpHeaders.IfMatch, it) }
+            if (ifNoneMatchAny) header(HttpHeaders.IfNoneMatch, "*")
+        }
+        return response?.headers?.get(HttpHeaders.ETag)?.trim('"')
+    }
+
     override suspend fun put(
         path: String,
         bytes: ByteArray,
         ifMatch: String?,
         ifNoneMatchAny: Boolean,
     ): String? {
-        val response = execute("PUT", path, body = bytes, acceptConflict = true) {
-            contentType(ContentType.Application.OctetStream)
+        val response = execute("PUT", path, content = ByteArrayContent(bytes), acceptConflict = true) {
             ifMatch?.let { header(HttpHeaders.IfMatch, it) }
             if (ifNoneMatchAny) header(HttpHeaders.IfNoneMatch, "*")
         }
@@ -162,7 +246,7 @@ class WebDavBackend(
     private suspend fun execute(
         method: String,
         path: String,
-        body: ByteArray? = null,
+        content: OutgoingContent? = null,
         acceptMissing: Boolean = false,
         acceptConflict: Boolean = false,
         acceptExisting: Boolean = false,
@@ -171,7 +255,7 @@ class WebDavBackend(
         var attempt = 1
         while (true) {
             try {
-                return executeOnce(method, path, body, acceptMissing, acceptConflict, acceptExisting, configure)
+                return executeOnce(method, path, content, acceptMissing, acceptConflict, acceptExisting, configure)
             } catch (failure: SyncFailure) {
                 if (!failure.retryable || attempt >= retry.maxAttempts) throw failure
                 sleep(failure.retryAfterMs ?: retry.delayFor(attempt))
@@ -183,7 +267,7 @@ class WebDavBackend(
     private suspend fun executeOnce(
         method: String,
         path: String,
-        body: ByteArray?,
+        content: OutgoingContent?,
         acceptMissing: Boolean,
         acceptConflict: Boolean,
         acceptExisting: Boolean,
@@ -194,7 +278,7 @@ class WebDavBackend(
             client.request(url) {
                 this.method = HttpMethod(method)
                 authorization?.let { header(HttpHeaders.Authorization, it) }
-                if (body != null) setBody(body)
+                if (content != null) setBody(content)
                 configure()
             }
         } catch (t: Throwable) {

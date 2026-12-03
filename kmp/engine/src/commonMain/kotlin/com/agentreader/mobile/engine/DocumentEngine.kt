@@ -211,6 +211,9 @@ class LoadedDocument internal constructor(
  */
 class DocumentEngine(val library: Library) {
 
+    /** Test seam: pretend the heap is smaller than it is, so the guard can be exercised cheaply. */
+    internal var heapBytesOverride: Long? = null
+
     fun list(): List<DocMeta> = library.list()
 
     fun import(fileName: String, bytes: ByteArray, now: Long = currentTimeMillis()): DocMeta =
@@ -225,6 +228,7 @@ class DocumentEngine(val library: Library) {
     @Throws(DocumentOpenException::class)
     fun open(id: String, password: String? = null): LoadedDocument {
         val meta = library.meta(id) ?: throw DocumentOpenException("No such document: $id")
+        checkFitsInMemory(meta)
         val bytes = library.readBytes(id) ?: throw DocumentOpenException("Missing original for $id")
         val kite = try {
             when (KiteDoc.formatOf(bytes)) {
@@ -236,6 +240,24 @@ class DocumentEngine(val library: Library) {
             throw DocumentOpenException("Cannot open ${meta.title}: ${t.message}", t)
         }
         return LoadedDocument(meta, kite)
+    }
+
+    /**
+     * KitePDF opens documents from a `ByteArray`, so the whole file has to fit in the heap
+     * (roughly twice over once it is parsed). Failing here with an explanation beats an
+     * `OutOfMemoryError` that kills the process and looks like a crash.
+     */
+    private fun checkFitsInMemory(meta: DocMeta) {
+        val heap = heapBytesOverride ?: maxHeapBytes()
+        if (heap <= 0) return
+        val size = library.sizeOf(meta.id) ?: return
+        val budget = heap / 2
+        if (size > budget) {
+            throw DocumentOpenException(
+                "这本书有 ${size / (1024 * 1024)} MB，超过本机可用的阅读内存（约 ${budget / (1024 * 1024)} MB）。" +
+                    "请换一台内存更大的设备，或先把它拆分成小册。",
+            )
+        }
     }
 
     /** The cached cover, generating and storing it on first use. */

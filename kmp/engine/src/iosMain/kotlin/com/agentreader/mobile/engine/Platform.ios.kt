@@ -34,3 +34,5 @@ private fun NSData.toByteArray(): ByteArray {
     bytesCopy.usePinned { pinned -> memcpy(pinned.addressOf(0), bytes, length) }
     return bytesCopy
 }
+
+actual fun maxHeapBytes(): Long = 0L

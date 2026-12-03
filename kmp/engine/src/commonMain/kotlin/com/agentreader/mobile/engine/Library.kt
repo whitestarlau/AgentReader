@@ -12,6 +12,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okio.Buffer
+import okio.BufferedSink
+import okio.buffer
+import okio.BufferedSource
 import okio.ByteString.Companion.toByteString
 import okio.HashingSource
 import okio.FileSystem
@@ -92,6 +95,39 @@ class Library(
             .forEach { fs.delete(it, mustExist = false) }
         fs.writeAtomically(dir / "original.$ext", bytes)
     }
+
+    /** Opens the original for streaming (uploads); null when it is not on this device. */
+    fun openOriginalSource(id: String): BufferedSource? {
+        val file = originalFile(id) ?: return null
+        return runCatching { fs.source(file).buffer() }.getOrNull()
+    }
+
+    /**
+     * Starts writing a new original into a working copy, so a failed or corrupt download never
+     * replaces a good local file. Finish with [commitOriginalWrite]; [abortOriginalWrite] cleans up.
+     */
+    fun beginOriginalWrite(id: String, ext: String): BufferedSink? {
+        val dir = docDir(id)
+        if (!fs.exists(dir)) return null
+        val working = originalWorkingPath(id, ext)
+        return runCatching { fs.sink(working).buffer() }.getOrNull()
+    }
+
+    /** Renames the working copy into place and drops any previous extension. */
+    fun commitOriginalWrite(id: String, ext: String) {
+        val dir = docDir(id)
+        fs.list(dir)
+            .filter { it.name.startsWith("original.") && !it.name.endsWith(ATOMIC_TEMP_SUFFIX) }
+            .forEach { fs.delete(it, mustExist = false) }
+        fs.atomicMove(originalWorkingPath(id, ext), dir / "original.$ext")
+    }
+
+    fun abortOriginalWrite(id: String, ext: String) {
+        runCatching { fs.delete(originalWorkingPath(id, ext), mustExist = false) }
+    }
+
+    private fun originalWorkingPath(id: String, ext: String): Path =
+        docDir(id) / ("original.$ext" + ATOMIC_TEMP_SUFFIX)
 
     fun originalFile(id: String): Path? {
         val dir = docDir(id)

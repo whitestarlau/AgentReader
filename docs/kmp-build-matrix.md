@@ -198,6 +198,33 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### 原书传输流式化（2026-12-03 深夜）
+
+上一轮把「原书上传静默失败」修成了「明确报告」，但传输本身还是整份 `ByteArray`，
+150 MB 以上直接跳过。这轮把两端都改成流式：
+
+| 层 | 改动 |
+| --- | --- |
+| `SyncBackend` | 新增 `getTo(path, sink)` / `putFrom(path, source, length)`；默认实现退化成原来的整块读写，`WebDavBackend` 覆盖为真流式（下载 64 KB 分块读 `ByteReadChannel`，上传用 `OutgoingContent.WriteChannelContent` 并声明 `Content-Length`——很多 WebDAV 服务端对 PUT 要求长度） |
+| `Library` | 新增 `openOriginalSource` / `beginOriginalWrite` / `commitOriginalWrite` / `abortOriginalWrite`：写入先落 `original.{ext}.wip`，校验通过才 `atomicMove` |
+| `BookTransfer` | 上传边读边发；下载边收边算 sha256，哈希不符或中断就丢弃工作副本，**绝不覆盖本地原件**；大小上限改为可选（默认不限） |
+
+实测（本地 Python WebDAV，真实书库）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 桌面 `--sync-once` 上传 4 本原书（最大 27 MB PDF） | ✅ 远端文件大小与本地一致，`shasum -a 256` 前 16 位 = `docId`（`ce5b60764f246928`） |
+| 桌面 `--fetch ce5b6076`（新增命令，走的正是「点开云端书」那条路径） | ✅ `FETCH: ok (27627585 bytes)`，本地哈希一致，书库目录无 `.wip` 残留，`--self-check` 正常打开 910 页 |
+| 模拟器删除本地原书后点开云端书 | ✅ 27 MB 流式下载完成，设备端 `sha256` = `ce5b60764f246928…`，打开在第 804 页且高亮复现 |
+| 协议层单测（MockEngine） | ✅ `WebDavStreamingTest` 4 项：PUT 是 `WriteChannelContent` 且长度正确、GET 全部写入 sink、404 返回 false 不抛异常、可重试（重试时重新读源） |
+| 大文件端到端单测 | ✅ `largeBookStreamsBothWays`：24 MB 往返、远端字节数一致、本地无工作副本残留 |
+
+**仍然存在的限制**：打开文档时 KitePDF 的 API 是 `open(bytes)`，整份文件必须进内存
+（查过 `PdfDocument.openFile`，内部就是 `File.readBytes()`，没有省内存）。所以新增
+`maxHeapBytes()` + `DocumentEngine` 的守卫：超过可用堆一半的书直接抛
+「这本书有 N MB，超过本机可用的阅读内存」，而不是 `OutOfMemoryError` 崩溃。
+真正解决要等上游提供流式/内存映射的打开方式。
+
 ### 三端同步联调（2026-12-03）
 
 用本地 WebDAV（`tools/dav-server.py`）+ 桌面宿主 `--sync-once` + 模拟器，把真实书库跑通：

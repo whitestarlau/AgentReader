@@ -76,6 +76,10 @@ fun main(args: Array<String>) {
     if (args.contains("--sync-once")) {
         exitProcess(syncOnce(dataDir))
     }
+    args.indexOf("--fetch").takeIf { it >= 0 }?.let { index ->
+        val id = args.getOrNull(index + 1).orEmpty()
+        exitProcess(fetchOriginal(dataDir, id))
+    }
     args.indexOf("--render").takeIf { it >= 0 }?.let { index ->
         val out = Paths.get(args.getOrNull(index + 1) ?: "shelf.png")
         fun option(name: String): String? =
@@ -430,6 +434,31 @@ private fun syncOnce(dataDir: Path): Int {
             1
         }
     }
+}
+
+/**
+ * Downloads one original ahead of time ("I am about to get on a plane"). It uses exactly the path
+ * the reader uses when a cloud-only book is opened, so it doubles as a check of that path.
+ */
+private fun fetchOriginal(dataDir: Path, docId: String): Int {
+    val library = Library(dataDir.resolve("library").toString())
+    val settings = SettingsFile(
+        dataDir.resolve("settings.json").toString(),
+        dataDir.resolve("settings-stamps.json").toString(),
+    )
+    val controller = SyncController(library, settings, SyncStore(dataDir.resolve("sync").toString()))
+    val target = library.meta(docId)?.id
+        ?: library.meta(docId.take(8))?.id
+        ?: library.list().firstOrNull { it.id.startsWith(docId) }?.id
+        ?: library.list().firstOrNull { it.displayTitle().contains(docId) }?.id
+    if (target == null) {
+        println("no document matches $docId")
+        return 2
+    }
+    println("fetching ${library.meta(target)?.displayTitle()} (${target})")
+    val ok = runBlocking { controller.downloadOriginal(target) }
+    println(if (ok) "FETCH: ok (${library.sizeOf(target)} bytes)" else "FETCH failed: ${controller.lastBookProblem ?: "未知原因"}")
+    return if (ok) 0 else 1
 }
 
 /** Read-only smoke test used by CI and by the sandboxed dev loop (`./gradlew :app-desktop:run --args=--self-check`). */

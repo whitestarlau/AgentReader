@@ -12,6 +12,15 @@ expect fun newUuid(): String
 /** The platform's name, for diagnostics and the bridge's health endpoint. */
 expect fun platformName(): String
 
+/**
+ * Heap ceiling in bytes, or 0 when the platform cannot tell.
+ *
+ * Opening a document is the one place that still needs the whole file in memory (KitePDF's API is
+ * `open(bytes)`), so the engine refuses a book that cannot possibly fit instead of dying with an
+ * `OutOfMemoryError` that the UI cannot explain.
+ */
+expect fun maxHeapBytes(): Long
+
 /** The platform's default filesystem; `FileSystem.SYSTEM` is not part of okio's common metadata. */
 expect fun systemFileSystem(): FileSystem
 

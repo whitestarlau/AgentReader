@@ -26,3 +26,5 @@ actual fun renderPdfPageToPng(page: PdfPage, scale: Double): ByteArray? = runCat
         bitmap.recycle()
     }
 }.getOrNull()
+
+actual fun maxHeapBytes(): Long = Runtime.getRuntime().maxMemory()

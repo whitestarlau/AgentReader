@@ -49,8 +49,10 @@ iOS framework + Swift typecheck。本地等价命令见上面的「构建」。
 - 写 JSON 时保留未知字段与 `updatedAt`/`deviceId` 同步戳。
 - **所有改写都走 `writeAtomically`**（同目录 `.wip` → rename）：书库与 Electron 版共用，
   半截文件等于把书写坏、还会被同步传播。
-- **导入走流式**（`Library.import(fileName, Path)`）：先算 sha256，再 copy 到 `.wip`、rename 落地；
-  手机上的大 PDF 不该整份进内存。
+- **导入与同步传输都走流式**：`Library.import(fileName, Path)` 先算 sha256 再 copy 到 `.wip`、
+  rename 落地；原书上传/下载经 `SyncBackend.putFrom/getTo`（64 KB 分块），下载边收边校验哈希。
+  注意：**打开文档仍需要整份进内存**（KitePDF 的 API 是 `open(bytes)`），超过可用堆一半的书
+  会被拒绝并给出提示，而不是 OOM 崩溃。
 
 ## 桌面宿主（M5 起步）
 

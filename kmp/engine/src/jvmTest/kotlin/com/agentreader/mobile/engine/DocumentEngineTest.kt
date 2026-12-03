@@ -11,6 +11,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -148,5 +149,20 @@ class DocumentEngineTest {
         assertTrue(docJson.contains("\"unit\":\"page\""), docJson)
         assertTrue(docJson.contains("\"numPages\":2"), docJson)
         assertEquals(2, library.reading(meta.id)?.page)
+    }
+
+    @Test
+    fun aBookLargerThanTheHeapIsRefusedWithAnExplanation() {
+        val meta = engine.import("big.pdf", pdf, now = 1L)
+        // Pretend this device has a 2 KB heap: the fixture is larger than half of it.
+        engine.heapBytesOverride = 2_048L
+        try {
+            val failure = assertFailsWith<DocumentOpenException> { engine.open(meta.id) }
+            assertTrue(failure.message!!.contains("超过本机可用的阅读内存"), failure.message!!)
+        } finally {
+            engine.heapBytesOverride = null
+        }
+        // With the real heap the same book opens normally.
+        engine.open(meta.id).use { assertEquals(2, it.pageCount()) }
     }
 }

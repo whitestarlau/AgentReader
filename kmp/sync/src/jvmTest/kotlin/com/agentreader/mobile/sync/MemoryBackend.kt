@@ -1,5 +1,7 @@
 package com.agentreader.mobile.sync
 
+import kotlinx.io.readByteArray
+
 /** A shared remote: enough of a WebDAV backend for tests to sync against. */
 internal class MemoryBackend : SyncBackend {
     val files = mutableMapOf<String, ByteArray>()
@@ -25,6 +27,20 @@ internal class MemoryBackend : SyncBackend {
     }
 
     override suspend fun get(path: String): ByteArray? = files[path]
+
+    override suspend fun getTo(path: String, sink: okio.BufferedSink): Boolean {
+        val bytes = files[path] ?: return false
+        sink.write(bytes)
+        return true
+    }
+
+    override suspend fun putFrom(
+        path: String,
+        source: okio.BufferedSource,
+        length: Long?,
+        ifMatch: String?,
+        ifNoneMatchAny: Boolean,
+    ): String? = put(path, source.readByteArray(), ifMatch, ifNoneMatchAny)
 
     override suspend fun put(path: String, bytes: ByteArray, ifMatch: String?, ifNoneMatchAny: Boolean): String? {
         if (ifMatch != null && etags[path] != ifMatch) throw SyncFailure("conflict", "etag mismatch", 412)

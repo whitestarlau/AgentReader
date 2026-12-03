@@ -15,3 +15,5 @@ actual fun systemFileSystem(): FileSystem = FileSystem.SYSTEM
 
 actual fun renderPdfPageToPng(page: PdfPage, scale: Double): ByteArray? =
     runCatching { AwtPdfRasterizer.encodeToPng(page, scale) }.getOrNull()
+
+actual fun maxHeapBytes(): Long = Runtime.getRuntime().maxMemory()

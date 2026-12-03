@@ -1,5 +1,6 @@
 package com.agentreader.mobile.sync
 
+import com.agentreader.mobile.engine.ATOMIC_TEMP_SUFFIX
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.systemFileSystem
 import java.nio.file.Files
@@ -46,6 +47,32 @@ class BookTransferTest {
 
         assertTrue(downloaded is TransferResult.Success, downloaded.toString())
         assertEquals(pdf.toList(), b.readBytes(meta.id)?.toList())
+    }
+
+    @Test
+    fun largeBookStreamsBothWays() = runTest {
+        // 24 MB: big enough that the old ByteArray path would hold two copies, small enough to run fast.
+        val size = 24 * 1024 * 1024
+        val payload = ByteArray(size) { index -> (index % 251).toByte() }
+        val a = Library(root / "large-a")
+        val meta = a.import("scan.pdf", payload, now = 1L)
+
+        val upload = BookTransfer(backend, a).upload(meta.id)
+        assertTrue(upload is TransferResult.Success, upload.toString())
+        val stored = backend.files.values.single()
+        assertEquals(size, stored.size, "the remote must get every byte")
+
+        val b = Library(root / "large-b")
+        b.import("scan.pdf", payload, now = 1L).also { fs.delete(b.originalFile(it.id)!!) }
+        val download = BookTransfer(backend, b).download(meta.id)
+
+        assertTrue(download is TransferResult.Success, download.toString())
+        assertEquals(size.toLong(), b.sizeOf(meta.id), "the local original must be complete")
+        // Working copies must not survive a successful transfer.
+        assertTrue(
+            fs.list(b.docDir(meta.id)).none { it.name.endsWith(ATOMIC_TEMP_SUFFIX) },
+            fs.list(b.docDir(meta.id)).map { it.name }.toString(),
+        )
     }
 
     @Test
