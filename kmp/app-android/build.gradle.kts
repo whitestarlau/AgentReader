@@ -43,5 +43,7 @@ kotlin {
 
 dependencies {
     implementation(project(":ui"))
+    // The host constructs the platform voice itself; `:ui` stays platform-agnostic.
+    implementation(project(":tts"))
     implementation(libs.androidx.activity.compose)
 }

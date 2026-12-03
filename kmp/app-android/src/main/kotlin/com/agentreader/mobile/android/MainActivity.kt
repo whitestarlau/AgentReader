@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 onLayoutChanged = { mode ->
                     com.agentreader.mobile.ui.ReaderLayoutPreference.write(settingsFile, mode)
                 },
+                ttsEngineFactory = { com.agentreader.mobile.tts.AndroidSystemTtsEngine(this) },
             )
         }
     }

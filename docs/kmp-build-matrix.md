@@ -198,6 +198,32 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### M4 起步：朗读（2026-12-04 凌晨）
+
+先做「纯逻辑 + 平台语音」这一层，不等 sherpa/ONNX 的产物问题解决：
+
+| 部分 | 内容 |
+| --- | --- |
+| `:tts` 模块 | KMP（jvm/android/ios）。`Segment.kt` 移植桌面端的中英混排切句（偏移精确、引号跟随、小数点与 `Mr.` 等缩写不断句、超长句按次级标点再切、分页强制切点）；`Chain.kt` 移植五档引擎策略（auto 黏住上次成功的引擎、`*-only` 绝不跨类）与可操作的报错文案；`ReadAloudController` 逐句朗读 + 暂停/继续/停止 + 页末自动翻页 |
+| 平台引擎 | Android `TextToSpeech`（系统语音，无需下载模型）、iOS `AVSpeechSynthesizer`、桌面 macOS `say` / Linux `spd-say`。三者都是「播放完成才算一句说完」，所以 UI 能精确显示当前句 |
+| 阅读页 | ⋮ 菜单「朗读这一页 / 停止朗读」，底部朗读条显示 `朗读中 40/63` 与当前句，按钮为暂停 / 重头 / 停止；出错时朗读条留着并显示原因（否则看起来像按钮没反应） |
+
+实测：
+
+| 步骤 | 结果 |
+| --- | --- |
+| `:tts` 单测 | ✅ 22 项（Segment 11 + Chain 11），含代理对不被切开、分页切点、失败引擎降级、停止不触发降级 |
+| 桌面 `--speak-check` | ✅ `segments: [伯克希尔…10.7%。, 这是一句…]` → `SPEAK-CHECK: Spoken in 4484 ms via system` |
+| 桌面集成测试 | ✅ 3 项（真的调用 `say` 朗读一句、stop 结束朗读、空文本不启动进程） |
+| 模拟器实测 | ✅ 第 1 页点「朗读这一页」→ 自动翻到第 3 页，朗读条 `朗读中 40/63` 并逐个显示正在读的句子；点「暂停」变 `已暂停 58/63`，按钮变「继续 / 重头 / 停止」 |
+| iOS / 桌面宿主接线 | ✅ `IosSystemTtsEngine`、`CommandLineTtsEngine` 均编入并接线；iOS 只到编译通过（仍无运行时） |
+
+踩到的坑：`say` 若继承父进程的 stdin，在没有终端的进程里会一直等（`--speak-check` 因此卡死两次）；
+`ProcessBuilder.Redirect.DISCARD` 只用于输出，输入要 `Redirect.from(/dev/null)`。
+另外 CLI 参数分支最初没插进 `main()`（锚点写错），表现为「命令没有效果、窗口照样弹出来」。
+
+还没做：音量/语速设置持久化、句子高亮跟随、后台播放与锁屏控制、sherpa 本地模型。
+
 ### 原书传输流式化（2026-12-03 深夜）
 
 上一轮把「原书上传静默失败」修成了「明确报告」，但传输本身还是整份 `ByteArray`，

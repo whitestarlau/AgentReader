@@ -23,6 +23,7 @@ include(":sync")
 include(":ai")
 include(":app-android")
 include(":app-desktop")
+include(":tts")
 // Added when they land (see docs/kmp-plan.md §3.2):
 // include(":db")
 // include(":bridge")

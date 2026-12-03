@@ -101,6 +101,11 @@ fun AgentReaderApp(
     commands: ReaderCommands? = null,
     /** Called when the user picks a different reading layout, so the host can remember it. */
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)? = null,
+    /**
+     * Creates the speech engine for read-aloud. Null (the default) hides the feature, which is what
+     * hosts without a platform voice want.
+     */
+    ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)? = null,
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -134,7 +139,7 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout, commands, onLayoutChanged)
+                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout, commands, onLayoutChanged, ttsEngineFactory)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -350,6 +355,7 @@ private fun ReaderScreen(
     initialLayout: KiteDocLayout,
     commands: ReaderCommands?,
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
+    ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)?,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
@@ -418,6 +424,26 @@ private fun ReaderScreen(
         commands?.reportOverlay(panel != ReaderPanel.None || rectMode || showChat)
     }
 
+    // Read-aloud: one engine, sentence-by-sentence, following the page as it advances.
+    val ttsController = remember(doc.meta.id) {
+        ttsEngineFactory?.invoke()?.let { engine ->
+            com.agentreader.mobile.tts.ReadAloudController(
+                scope = scope,
+                chain = com.agentreader.mobile.tts.TtsChain(listOf(engine)),
+                textProvider = { doc.text(view.currentLocation) },
+                onRequestNextPage = {
+                    val before = view.currentPage
+                    stepPages(view, 1)
+                    delay(700) // let the page render before the next sentence starts
+                    view.currentPage != before
+                },
+            )
+        }
+    }
+    DisposableEffect(ttsController) {
+        onDispose { ttsController?.close() }
+    }
+
     LaunchedEffect(annotations.toList()) {
         view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
     }
@@ -482,6 +508,27 @@ private fun ReaderScreen(
                                 text = { Text(if (rectMode) "退出框选" else "矩形框选") },
                                 onClick = { menuOpen = false; panel = ReaderPanel.None; rectMode = !rectMode },
                             )
+                            if (ttsController != null) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (ttsController.status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) {
+                                                "朗读这一页"
+                                            } else {
+                                                "停止朗读"
+                                            },
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        if (ttsController.status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) {
+                                            ttsController.start()
+                                        } else {
+                                            ttsController.stop()
+                                        }
+                                    },
+                                )
+                            }
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("单页翻页") },
@@ -510,7 +557,21 @@ private fun ReaderScreen(
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            val readStatus = ttsController?.status
+            // Shown while speaking, and also when it failed: a silent bar would look like a dead button.
+            if (readStatus != null &&
+                (readStatus.state != com.agentreader.mobile.tts.ReadAloudState.Idle || readStatus.error != null)
+            ) {
+                ReadAloudBar(
+                    status = readStatus,
+                    onPause = { ttsController.pause() },
+                    onResume = { ttsController.start() },
+                    onStop = { ttsController.stop() },
+                    onRestart = { ttsController.restart() },
+                )
+            }
+            Box(Modifier.fillMaxSize()) {
             KiteDocView(
                 state = view,
                 modifier = Modifier.fillMaxSize(),
@@ -553,6 +614,7 @@ private fun ReaderScreen(
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }
+            }
             }
         }
     }

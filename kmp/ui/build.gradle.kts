@@ -35,6 +35,7 @@ kotlin {
             api(project(":engine"))
             api(project(":sync"))
             api(project(":ai"))
+            api(project(":tts"))
             api(compose.runtime)
             api(compose.foundation)
             api(compose.material3)

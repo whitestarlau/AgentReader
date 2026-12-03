@@ -44,6 +44,7 @@ import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.sync.SettingsFile
 import com.agentreader.mobile.sync.SyncStore
+import com.agentreader.mobile.tts.CommandLineTtsEngine
 import com.agentreader.mobile.ui.AgentReaderApp
 import com.agentreader.mobile.ui.AiSettingsController
 import com.agentreader.mobile.ui.ReaderAppState
@@ -70,6 +71,9 @@ import kotlin.system.exitProcess
  */
 fun main(args: Array<String>) {
     val dataDir = dataDir()
+    if (args.contains("--speak-check")) {
+        exitProcess(speakCheck())
+    }
     if (args.contains(SELF_CHECK)) {
         exitProcess(selfCheck(dataDir))
     }
@@ -282,6 +286,7 @@ fun main(args: Array<String>) {
                 onLayoutChanged = { mode ->
                     ReaderLayoutPreference.write(settingsFile, mode)
                 },
+                ttsEngineFactory = { CommandLineTtsEngine() },
                 onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
             )
@@ -434,6 +439,28 @@ private fun syncOnce(dataDir: Path): Int {
             1
         }
     }
+}
+
+/**
+ * Exercises the read-aloud path without a GUI: split a real paragraph, ask the engine to speak one
+ * sentence, and report how long it took. Run it on each desktop OS to check the voice is wired.
+ */
+private fun speakCheck(): Int = runBlocking {
+    val sample = "伯克希尔·哈撒韦的每股账面价值在 2016 年增长了 10.7%。这是一句用于测试朗读的话。"
+    val segments = com.agentreader.mobile.tts.splitSentences(sample)
+    println("segments: ${segments.map { it.text }}")
+    val engine = CommandLineTtsEngine()
+    if (!engine.isAvailable()) {
+        println("SPEAK-CHECK: no command-line voice on this machine")
+        return@runBlocking 2
+    }
+    val chain = com.agentreader.mobile.tts.TtsChain(listOf(engine))
+    val started = System.currentTimeMillis()
+    val outcome = chain.speak(com.agentreader.mobile.tts.SpeakRequest(segments.first().text, rate = 1.3f))
+    val elapsed = System.currentTimeMillis() - started
+    println("SPEAK-CHECK: $outcome in ${elapsed} ms via ${chain.lastGood}")
+    engine.close()
+    if (outcome is com.agentreader.mobile.tts.SpeakOutcome.Spoken) 0 else 1
 }
 
 /**
