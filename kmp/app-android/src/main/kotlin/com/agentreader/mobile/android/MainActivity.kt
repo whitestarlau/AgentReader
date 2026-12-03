@@ -22,6 +22,7 @@ import com.agentreader.mobile.sync.SyncStore
 import com.agentreader.mobile.ui.AgentReaderApp
 import com.agentreader.mobile.ui.ReaderAppState
 import com.agentreader.mobile.ui.SyncController
+import com.agentreader.mobile.ui.toKiteLayout
 import com.agentreader.mobile.ui.rememberReaderAppState
 import java.io.File
 
@@ -106,6 +107,12 @@ class MainActivity : ComponentActivity() {
                 saveFile = { name, _, bytes ->
                     pendingExport = name to bytes
                     exportLauncher.launch(name)
+                },
+                initialLayout = com.agentreader.mobile.ui.ReaderLayoutPreference
+                    .read(settingsFile)
+                    .toKiteLayout(),
+                onLayoutChanged = { mode ->
+                    com.agentreader.mobile.ui.ReaderLayoutPreference.write(settingsFile, mode)
                 },
             )
         }

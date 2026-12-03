@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -96,6 +97,10 @@ fun AgentReaderApp(
     saveFile: ((String, String, ByteArray) -> Unit)? = null,
     /** Phones page one page at a time; a desktop window is better off scrolling. */
     initialLayout: KiteDocLayout = KiteDocLayout.Paged(Orientation.Horizontal),
+    /** Menu bar / keyboard bridge; hosts that have neither can leave it null. */
+    commands: ReaderCommands? = null,
+    /** Called when the user picks a different reading layout, so the host can remember it. */
+    onLayoutChanged: ((ReaderLayoutMode) -> Unit)? = null,
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -121,7 +126,7 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout)
+                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout, commands, onLayoutChanged)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -335,6 +340,8 @@ private fun ReaderScreen(
     webSearchConfig: () -> WebSearchConfig?,
     saveFile: ((String, String, ByteArray) -> Unit)?,
     initialLayout: KiteDocLayout,
+    commands: ReaderCommands?,
+    onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
@@ -362,6 +369,44 @@ private fun ReaderScreen(
             currentText = { doc.text(view.currentLocation) },
             webSearchConfig = webSearchConfig,
         )
+    }
+
+    DisposableEffect(commands, doc.meta.id) {
+        commands?.attach(
+            layout = layout.toMode(),
+            onPanel = { kind ->
+                panel = when (kind) {
+                    ReaderPanelKind.Toc -> ReaderPanel.Toc
+                    ReaderPanelKind.Search -> ReaderPanel.Search
+                    ReaderPanelKind.Annotations -> ReaderPanel.Annotations
+                    ReaderPanelKind.Rect -> ReaderPanel.None
+                }
+                rectMode = kind == ReaderPanelKind.Rect
+            },
+            onLayout = { mode -> layout = mode.toKiteLayout() },
+            onPage = { delta -> scope.launch { stepPages(view, delta) } },
+            onChat = { showChat = true },
+            onEscape = {
+                when {
+                    rectMode -> rectMode = false
+                    panel != ReaderPanel.None -> panel = ReaderPanel.None
+                    else -> Unit
+                }
+            },
+        )
+        onDispose { commands?.detach() }
+    }
+
+    LaunchedEffect(commands, layout) {
+        commands?.reportLayout(layout.toMode())
+    }
+
+    LaunchedEffect(layout) {
+        onLayoutChanged?.invoke(layout.toMode())
+    }
+
+    LaunchedEffect(commands, showChat) {
+        // Escape from the chat screen belongs to the chat's own back button; nothing to do here.
     }
 
     LaunchedEffect(annotations.toList()) {
@@ -604,6 +649,13 @@ private fun RectSelectionOverlay(
             }
         }
     }
+}
+
+/** Moves [delta] pages from the current one, clamped to the document. */
+private suspend fun stepPages(view: KiteDocViewState, delta: Int) {
+    val total = view.knownPageCount
+    val target = (view.currentPage + delta).coerceIn(0, (total - 1).coerceAtLeast(0))
+    view.scrollToPage(target)
 }
 
 private suspend fun scrollToOutline(view: KiteDocViewState, entry: OutlineEntry) {

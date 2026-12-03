@@ -1,6 +1,31 @@
 package com.agentreader.mobile.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.window.MenuBar
+import com.agentreader.mobile.ui.ReaderCommands
+import com.agentreader.mobile.ui.ReaderLayoutMode
+import com.agentreader.mobile.ui.ReaderLayoutPreference
+import com.agentreader.mobile.ui.ReaderPanelKind
+import com.agentreader.mobile.ui.toKiteLayout
+import java.awt.Component
+import java.awt.datatransfer.DataFlavor
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDropEvent
 import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,8 +74,18 @@ fun main(args: Array<String>) {
     }
     args.indexOf("--render").takeIf { it >= 0 }?.let { index ->
         val out = Paths.get(args.getOrNull(index + 1) ?: "shelf.png")
-        val docIndex = args.indexOf("--doc").takeIf { it >= 0 }?.let { args.getOrNull(it + 1)?.toIntOrNull() }
-        exitProcess(renderToPng(dataDir, out, docIndex))
+        fun option(name: String): String? =
+            args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
+        exitProcess(
+            renderToPng(
+                dataDir = dataDir,
+                out = out,
+                docIndex = option("--doc")?.toIntOrNull(),
+                layout = option("--layout"),
+                panel = option("--panel"),
+                pages = option("--pages")?.toIntOrNull(),
+            ),
+        )
     }
     val library = Library(dataDir.resolve("library").toString())
     val engine = DocumentEngine(library)
@@ -97,36 +132,179 @@ fun main(args: Array<String>) {
 
     application {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 880.dp))
+        val state = rememberReaderAppState(engine)
+        val scope = rememberCoroutineScope()
+        val commands = remember { ReaderCommands() }
+        val rememberedLayout = remember { ReaderLayoutPreference.read(settingsFile) }
+        var aboutOpen by remember { mutableStateOf(false) }
+        var dropError by remember { mutableStateOf<String?>(null) }
+
+        val importFile: () -> Unit = {
+            scope.launch { pickFile(null)?.let { (name, bytes) -> state.import(name, bytes) } }
+        }
+
+        // A file dropped anywhere on the window is imported; Finder/Explorer hand us AWT file lists.
+        val installDropTarget: (java.awt.Component) -> Unit = { component ->
+            runCatching {
+                component.dropTarget = DropTarget(
+                    component,
+                    DnDConstants.ACTION_COPY,
+                    object : DropTargetAdapter() {
+                        override fun drop(event: DropTargetDropEvent) {
+                            event.acceptDrop(DnDConstants.ACTION_COPY)
+                            val files = runCatching {
+                                @Suppress("UNCHECKED_CAST")
+                                (event.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<File>)
+                            }.getOrNull().orEmpty()
+                            event.dropComplete(files.isNotEmpty())
+                            val first = files.firstOrNull() ?: return
+                            scope.launch {
+                                runCatching { first.name to first.readBytes() }
+                                    .onSuccess { (name, bytes) -> state.import(name, bytes) }
+                                    .onFailure { dropError = it.message ?: "无法读取 ${first.name}" }
+                            }
+                        }
+                    },
+                    true,
+                )
+            }
+        }
+
+        val handleKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+            if (event.type != KeyEventType.KeyDown) {
+                false
+            } else {
+                val command = event.isMetaPressed || event.isCtrlPressed
+                when {
+                    command && event.key == Key.O -> { importFile(); true }
+                    command && event.key == Key.F -> { commands.openPanel(ReaderPanelKind.Search); true }
+                    command && event.key == Key.T -> { commands.openPanel(ReaderPanelKind.Toc); true }
+                    command && (event.key == Key.One || event.key == Key.NumPad1) -> {
+                        commands.chooseLayout(ReaderLayoutMode.Paged); true
+                    }
+                    command && (event.key == Key.Two || event.key == Key.NumPad2) -> {
+                        commands.chooseLayout(ReaderLayoutMode.Spread); true
+                    }
+                    command && (event.key == Key.Three || event.key == Key.NumPad3) -> {
+                        commands.chooseLayout(ReaderLayoutMode.Continuous); true
+                    }
+                    event.key == Key.Escape -> { commands.escape(); true }
+                    event.key == Key.DirectionRight || event.key == Key.PageDown -> {
+                        commands.turnPage(1); true
+                    }
+                    event.key == Key.DirectionLeft || event.key == Key.PageUp -> {
+                        commands.turnPage(-1); true
+                    }
+                    else -> false
+                }
+            }
+        }
+
         Window(
             onCloseRequest = { exitProcess(0) },
-            title = "AgentReader",
+            title = state.opened?.meta?.displayTitle()?.let { "$it — AgentReader" } ?: "AgentReader",
             state = windowState,
+            onPreviewKeyEvent = handleKey,
         ) {
-            val state = rememberReaderAppState(engine)
-            val scope = rememberCoroutineScope()
-            val pick: () -> Unit = {
-                scope.launch { pickFile(window)?.let { (name, bytes) -> state.import(name, bytes) } }
-            }
+            LaunchedEffect(window) { installDropTarget(window) }
             LaunchedEffect(openPath) {
                 val file = openPath?.let { runCatching { File(it) }.getOrNull() } ?: return@LaunchedEffect
                 runCatching { file.name to file.readBytes() }.getOrNull()?.let { (name, bytes) ->
                     state.import(name, bytes)
                 }
             }
+
+            MenuBar {
+                Menu("文件", mnemonic = 'F') {
+                    Item("导入文档…", shortcut = KeyShortcut(Key.O, meta = true), onClick = importFile)
+                    Separator()
+                    Item(
+                        "返回书架",
+                        shortcut = KeyShortcut(Key.W, meta = true),
+                        enabled = state.opened != null,
+                    ) { state.backToShelf() }
+                    Separator()
+                    Item("退出", shortcut = KeyShortcut(Key.Q, meta = true)) { exitProcess(0) }
+                }
+                Menu("视图", mnemonic = 'V') {
+                    Item(
+                        "目录",
+                        shortcut = KeyShortcut(Key.T, meta = true),
+                        enabled = commands.hasDocument,
+                    ) { commands.openPanel(ReaderPanelKind.Toc) }
+                    Item(
+                        "搜索全文",
+                        shortcut = KeyShortcut(Key.F, meta = true),
+                        enabled = commands.hasDocument,
+                    ) { commands.openPanel(ReaderPanelKind.Search) }
+                    Item("标注列表", enabled = commands.hasDocument) {
+                        commands.openPanel(ReaderPanelKind.Annotations)
+                    }
+                    Separator()
+                    RadioButtonItem(
+                        "单页翻页",
+                        selected = commands.layout == ReaderLayoutMode.Paged,
+                        enabled = commands.hasDocument,
+                        onClick = { commands.chooseLayout(ReaderLayoutMode.Paged) },
+                    )
+                    RadioButtonItem(
+                        "双页对开",
+                        selected = commands.layout == ReaderLayoutMode.Spread,
+                        enabled = commands.hasDocument,
+                        onClick = { commands.chooseLayout(ReaderLayoutMode.Spread) },
+                    )
+                    RadioButtonItem(
+                        "连续滚动",
+                        selected = commands.layout == ReaderLayoutMode.Continuous,
+                        enabled = commands.hasDocument,
+                        onClick = { commands.chooseLayout(ReaderLayoutMode.Continuous) },
+                    )
+                }
+                Menu("帮助", mnemonic = 'H') {
+                    Item("关于 AgentReader") { aboutOpen = true }
+                }
+            }
+
             AgentReaderApp(
                 state = state,
                 syncController = syncController,
                 aiSettings = aiSettings,
                 aiConfig = aiConfig,
                 webSearchConfig = webSearchConfig,
-                initialLayout = KiteDocLayout.Continuous(Orientation.Vertical),
-                onPickFile = {
-                    scope.launch {
-                        pickFile(window)?.let { (name, bytes) -> state.import(name, bytes) }
-                    }
+                initialLayout = rememberedLayout.toKiteLayout(),
+                commands = commands,
+                onLayoutChanged = { mode ->
+                    ReaderLayoutPreference.write(settingsFile, mode)
                 },
+                onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
             )
+
+            if (aboutOpen) {
+                AlertDialog(
+                    onDismissRequest = { aboutOpen = false },
+                    title = { Text("AgentReader") },
+                    text = {
+                        Text(
+                            "Kotlin Multiplatform 桌面宿主（Compose Desktop）\n" +
+                                "书库：${dataDir}\n" +
+                                "与 Electron 版共用同一份 library/settings/sync 文件。",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { aboutOpen = false }) { Text("好") }
+                    },
+                )
+            }
+
+            dropError?.let { message ->
+                AlertDialog(
+                    onDismissRequest = { dropError = null },
+                    title = { Text("导入失败") },
+                    text = { Text(message) },
+                    confirmButton = { TextButton(onClick = { dropError = null }) { Text("好") } },
+                )
+            }
         }
     }
 }
@@ -135,7 +313,14 @@ fun main(args: Array<String>) {
  * Renders the real UI off-screen into a PNG. Compose Desktop draws through Skia, so the result is
  * the same pixels the window shows — useful on machines where screen capture is not permitted.
  */
-private fun renderToPng(dataDir: Path, out: Path, docIndex: Int?): Int {
+private fun renderToPng(
+    dataDir: Path,
+    out: Path,
+    docIndex: Int?,
+    layout: String? = null,
+    panel: String? = null,
+    pages: Int? = null,
+): Int {
     val library = Library(dataDir.resolve("library").toString())
     val engine = DocumentEngine(library)
     val settings = SettingsFile(
@@ -152,22 +337,52 @@ private fun renderToPng(dataDir: Path, out: Path, docIndex: Int?): Int {
         runBlocking { state.openNow(meta.id) }
         println("opened ${meta.displayTitle()}")
     }
+    // The harness drives the same command bus the menu bar and keyboard use, so a screenshot here
+    // also proves the commands reach the reader.
+    val commands = ReaderCommands()
     val scene = ImageComposeScene(width = 1000, height = 1400, density = Density(2f)) {
         MaterialTheme {
             AgentReaderApp(
                 state = state,
                 syncController = null,
                 aiSettings = null,
-                initialLayout = KiteDocLayout.Continuous(Orientation.Vertical),
+                initialLayout = ReaderLayoutPreference.read(settings).toKiteLayout(),
+                commands = commands,
                 onPickFile = {},
             )
         }
     }
     // Covers and document opens are async: draw a few frames so the state settles.
     var image: org.jetbrains.skia.Image? = null
-    repeat(12) {
+    repeat(8) {
         image = scene.render(it * 100_000_000L)
         Thread.sleep(120)
+    }
+    layout?.let { mode ->
+        commands.chooseLayout(
+            when (mode) {
+                "paged", "single" -> ReaderLayoutMode.Paged
+                "spread", "double" -> ReaderLayoutMode.Spread
+                else -> ReaderLayoutMode.Continuous
+            },
+        )
+    }
+    panel?.let { kind ->
+        commands.openPanel(
+            when (kind) {
+                "toc" -> ReaderPanelKind.Toc
+                "annotations" -> ReaderPanelKind.Annotations
+                "rect" -> ReaderPanelKind.Rect
+                else -> ReaderPanelKind.Search
+            },
+        )
+    }
+    pages?.let { commands.turnPage(it) }
+    if (layout != null || panel != null || pages != null) {
+        repeat(8) {
+            image = scene.render((8 + it) * 100_000_000L)
+            Thread.sleep(150)
+        }
     }
     val bytes = image?.encodeToData()?.bytes ?: return 1
     out.parent?.toFile()?.mkdirs()

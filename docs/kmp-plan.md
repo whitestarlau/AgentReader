@@ -685,3 +685,4 @@ M0 ── M1 ── M2
 | 2026-12-03 | **M3 联网搜索**：`web_search` 工具与四种后端（DuckDuckGo 无 key、Tavily/Brave/Exa 需 key），结果包 `<untrusted_web_result>`；设置页新增开关/后端/Key。模拟器验证工具被调用与错误回传（本机模拟器无外网，真实搜索未验）。 |
 | 2026-12-03 | **全量回归与修整**：修掉设置页不可滚动（云同步字段够不着）、首次同步绕过净化器导致密码/Key 上云、设置改动不带戳、阅读页与对话页顶栏拥挤、搜索面板不聚焦、搜索结果只有匹配词、书架无封面；`:ai` 的 JVM-only API 让 iOS framework 自 M3 起一直编译失败，已修并恢复 `linkDebugFrameworkIosSimulatorArm64`。engine 13 / sync 39 / ai 13 单测全绿。 |
 | 2026-12-03 | **M5 起步（桌面宿主）**：`:ui` 加 `jvm()` 目标，新增 `:app-desktop`（Compose Desktop，AWT 文件对话框）；直接读 Electron 版 `{userData}` 书库，实测 4 本真实书籍（910 页中文 PDF + 3 本 EPUB）全部打开、封面与目录正常，离屏渲染（`ImageComposeScene`）出的书架与阅读页截图与移动端一致。附 `--self-check` / `--render` 两个无头验证入口。 |
+| 2026-12-03 | **桌面可用化**：菜单栏（导入/目录/搜索/标注/三种布局/关层）、快捷键（⌘O ⌘T ⌘F ⌘1-3 ⌘W、←→/PageUp/PageDown、Esc）、拖入文件即导入、窗口标题跟随书名；阅读布局写入 `settings.json` 的 `readerLayout` 并参与同步（`:ui` 新增 4 项单测）。离屏渲染证明命令总线直通阅读器（目录面板、翻页 804→807、两种布局读偏好后像素与显式指定一致）。`packageDmg` 因本机无 `jpackage` 受阻，留待发版前配完整 JDK。 |

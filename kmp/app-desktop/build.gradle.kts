@@ -1,3 +1,5 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.composeMultiplatform)
@@ -21,6 +23,7 @@ compose.desktop {
         // the workspace sandbox blocks writes outside the project, point `user.home` elsewhere.
         System.getenv("AGENTREADER_DEV_HOME")?.let { home -> jvmArgs += "-Duser.home=$home" }
         nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AgentReader"
             packageVersion = "0.4.0"
             description = "AgentReader — AI 辅助的 PDF/EPUB 阅读器"

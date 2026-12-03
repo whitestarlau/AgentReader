@@ -211,7 +211,11 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | `--render --doc 0` 离屏渲染阅读页 | ✅ 真实 910 页 PDF 第 804 页（含中文表格）、顶栏 `804 / 910`、库中原有高亮按 quads 复现 |
 | 与 Electron 共存 | ✅ 数据目录同源（`~/Library/Application Support/AgentReader`），`doc.json`/`annotations.json` 双向可读；测试用 `AGENTREADER_DATA_DIR` 指到书库副本，未改动真实数据 |
 | AWT 文件对话框（导入/导出） | 已接 `FileDialog`；窗口被系统挡住时无法截图确认交互，需人工点一次 |
-| 阅读布局切换（单页 / 双页对开 / 连续滚动） | ✅ 桌面离屏渲染 + 模拟器均验证：桌面默认纵向连续滚动（满宽），手机默认横向单页；切换后标注高亮、页码标签都正确。双页对开在竖屏手机上页面偏小，适合平板/桌面 |
+| 阅读布局切换（单页 / 双页对开 / 连续滚动） | ✅ 桌面离屏渲染 + 模拟器均验证：切换后标注高亮、页码标签都正确。双页对开在竖屏手机上页面偏小，适合平板/桌面 |
+| 布局偏好持久化 | ✅ 写 `settings.json` 的 `readerLayout`（带同步戳，跟设置一起同步）；离屏渲染读该键分别得到「连续」与「单页」两种画面，像素与显式指定时一致（sha256 相同）。`ReaderLayoutPreferenceTest` 4 项单测 |
+| 菜单栏 / 快捷键 | 文件（导入 ⌘O、返回书架 ⌘W、退出 ⌘Q）、视图（目录 ⌘T、搜索 ⌘F、标注、三种布局 ⌘1/2/3）、帮助（关于）；阅读页另有 ←/→、PageUp/PageDown 翻页与 Esc 关层。**打包与真实按键未在自动化里点通**（无辅助功能权限），需人工确认 |
+| 拖放导入 | 窗口装了 AWT `DropTarget`（`javaFileListFlavor`），拖入 PDF/EPUB 即导入；同上，需人工确认 |
+| `packageDmg` / `packageMsi` | ⛔ 本机两个 JDK 都没有 `jpackage`（Android Studio JBR 不带、Corretto 11 太老），`checkRuntime` 直接失败。打包需要一个完整 JDK 17+（Temurin/Oracle），与签名（D5）一起留到发版前 |
 
 已知未做：桌面菜单栏/快捷键、拖放导入、多窗口、jpackage 打包产物（`packageDmg` 等随 M5 收尾）。
 
