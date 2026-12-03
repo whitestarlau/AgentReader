@@ -80,6 +80,9 @@ class Library(
     /** Whether the original file is on this device (a cloud-only book has notes but no bytes). */
     fun hasOriginal(id: String): Boolean = originalFile(id) != null
 
+    /** Size of the original file, or null when it is not on this device. */
+    fun sizeOf(id: String): Long? = originalFile(id)?.let { fs.metadataOrNull(it)?.size }
+
     /** Writes the original file back, replacing any previous extension (book download). */
     fun writeOriginal(id: String, bytes: ByteArray, ext: String) {
         val dir = docDir(id)

@@ -26,6 +26,8 @@ data class SyncReport(
     val pushedDocs: Int = 0,
     val pulledDocs: Int = 0,
     val deletedDocs: Int = 0,
+    /** Original files that were skipped or failed, one human-readable line each. */
+    val bookProblems: List<String> = emptyList(),
 ) {
     val hasConflicts: Boolean get() = settingsConflicts.isNotEmpty() || docConflicts.isNotEmpty()
 }
@@ -198,13 +200,19 @@ class SyncEngine(
     private val clock: HlcClock,
     /** Upload the original files too; off by default, like the desktop app. */
     private val uploadBooks: Boolean = false,
+    /** Overridable so tests can pin size limits without 150 MB fixtures. */
+    private val bookTransfer: BookTransfer? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private var requests = 0
 
+    /** Filled while pushing originals, surfaced in the report instead of being swallowed. */
+    private val bookProblems = mutableListOf<String>()
+
     suspend fun sync(): SyncReport {
         requests = 0
+        bookProblems.clear()
         val settingsConflicts = syncSettings()
         store.writeSettingsConflicts(settingsConflicts)
         val docResult = syncDocs()
@@ -215,6 +223,7 @@ class SyncEngine(
             pushedDocs = docResult.second,
             pulledDocs = docResult.third,
             deletedDocs = docResult.fourth,
+            bookProblems = bookProblems.toList(),
         )
     }
 
@@ -358,7 +367,15 @@ class SyncEngine(
             if (etag != null) index[docId] = etag
             else if (entry != null) index[docId] = entry.etag ?: ""
             if (uploadBooks && library.hasOriginal(docId)) {
-                runCatching { BookTransfer(backend, library).upload(docId) }.also { requests++ }
+                val transfer = bookTransfer ?: BookTransfer(backend, library)
+                val result = runCatching { transfer.upload(docId) }
+                    .getOrElse { TransferResult.Failed(it.message ?: "上传失败") }
+                requests++
+                when (result) {
+                    is TransferResult.Success -> Unit
+                    is TransferResult.Skipped -> bookProblems += "${labelOf(docId)}：${result.reason}"
+                    is TransferResult.Failed -> bookProblems += "${labelOf(docId)}：${result.reason}"
+                }
             }
             pushed++
             // The first sync has no baseline, so "remote changed this" cannot be told apart from
@@ -385,6 +402,9 @@ class SyncEngine(
         }
         return out
     }
+
+    private fun labelOf(docId: String): String =
+        library.meta(docId)?.displayTitle()?.take(40) ?: docId.take(8)
 
     /** True when the merge left the local copy untouched, i.e. nothing came down. */
     private fun sameDocState(a: DocState, b: DocState): Boolean =

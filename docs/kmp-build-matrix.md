@@ -192,6 +192,8 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | **导入不再整个读进内存** | 手机文件选择器可能给 400 MB 扫描件。新增 `Library.import(fileName, source: Path)`：先流式 sha256（okio `HashingSource`），再 copy→temp→atomicMove；`ReaderAppState.importPath()` 承接，Android 先把 SAF 流分块写进 cache 再导入（`deleteSource` 负责清理），桌面/iOS 直接传路径 | `importFromAPathMatchesImportingFromBytes`：id/扩展名/大小/内容一致、同内容改名仍是同一本；模拟器实测 content:// 导入后 library 8 本、cache 目录已清空 |
 | **同步的重试与退避** | 真实网盘会 429/5xx/掉线。`WebDavBackend` 增加 `RetryPolicy(maxAttempts=4, 400ms 起指数退避、上限 8s)`，尊重 `Retry-After`（秒），只对可重试错误重试；4xx（401/403/404/412）一次即失败；`sleep` 可注入 | `WebDavRetryTest` 7 项：503→200 两次退避 400/800ms、429 用 `Retry-After: 2` 等 2000ms、401 与 403 不重试、持续 502 四次后放弃、412 作为「远端已改」信号透传给引擎 |
 
+| **原书传输不再静默失败** | `BookTransfer` 原来的失败被 `runCatching{}` 吞掉、`upload/download` 只回 Boolean。改为 `TransferResult`（Success / Skipped / Failed + 原因），超过 150 MB 的原书直接跳过并说明原因（整份文件目前仍走 `ByteArray`，400 MB 扫描件会把同步变成 OOM）；`SyncReport.bookProblems` 一路传到设置页「原书未同步」区块与桌面 `--sync-once` 输出 | `BookTransferTest` 5 项：往返一致、超大跳过、远端内容被改时拒绝并用本地原件、远端缺文件有明确原因、远端文件名净化；`SyncEngineTest` 2 项：正常上传无告警、超大原书出现在报告里且不留半截文件 |
+
 另外补了 CI：`.github/workflows/kmp.yml` 三条流水线——JVM 单测 + 桌面宿主编译、
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**

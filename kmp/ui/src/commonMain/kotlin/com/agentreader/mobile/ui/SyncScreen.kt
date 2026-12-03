@@ -251,6 +251,13 @@ private fun SyncTab(controller: SyncController) {
                 for (conflict in state.docConflicts.take(20)) {
                     Text("· $conflict", style = MaterialTheme.typography.bodySmall)
                 }
+                if (state.bookProblems.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("原书未同步", style = MaterialTheme.typography.titleSmall)
+                    for (problem in state.bookProblems.take(10)) {
+                        Text("· $problem", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
 
             is SyncUiState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)

@@ -11,6 +11,7 @@ import com.agentreader.mobile.sync.HlcClock
 import com.agentreader.mobile.sync.SettingsFile
 import com.agentreader.mobile.sync.SyncEngine
 import com.agentreader.mobile.sync.SyncStore
+import com.agentreader.mobile.sync.TransferResult
 import com.agentreader.mobile.sync.createWebDavBackend
 
 /** What the sync screen shows. */
@@ -24,6 +25,8 @@ sealed interface SyncUiState {
         val settingsConflicts: List<com.agentreader.mobile.sync.SettingsConflict>,
         val docConflicts: List<String>,
         val booksUploaded: Boolean,
+        /** Originals that were skipped (too large) or failed, already human-readable. */
+        val bookProblems: List<String> = emptyList(),
     ) : SyncUiState
     data class Failed(val message: String) : SyncUiState
 }
@@ -96,6 +99,7 @@ class SyncController(
                 settingsConflicts = report.settingsConflicts,
                 docConflicts = docConflicts,
                 booksUploaded = books,
+                bookProblems = report.bookProblems,
             )
         } catch (t: Throwable) {
             state = SyncUiState.Failed(t.message ?: "同步失败")
@@ -106,15 +110,30 @@ class SyncController(
         state = SyncUiState.Idle
     }
 
-    /** Pulls a cloud-only original; called before opening a book whose bytes are missing. */
+    /**
+     * Pulls a cloud-only original; called before opening a book whose bytes are missing.
+     * Returns false when the book is not on the remote or cannot be verified, so the reader can
+     * show "打不开" instead of a blank page.
+     */
     suspend fun downloadOriginal(docId: String): Boolean {
         val config = config()
         if (config.endpoint.isBlank()) return false
         return runCatching {
             BookTransfer(createWebDavBackend(config.endpoint + "/", config.root, config.user, config.password), library)
                 .download(docId)
+                .also { result ->
+                    if (result is TransferResult.Skipped || result is TransferResult.Failed) {
+                        lastBookProblem = (result as? TransferResult.Skipped)?.reason
+                            ?: (result as TransferResult.Failed).reason
+                    }
+                }
+                .ok
         }.getOrDefault(false)
     }
+
+    /** The most recent original-file problem, for the error banner. */
+    var lastBookProblem: String? = null
+        private set
 
     /** Applies the user's choice for one settings conflict, stamped now, so the next sync keeps it. */
     fun resolveSetting(conflict: com.agentreader.mobile.sync.SettingsConflict, keepLocal: Boolean) {

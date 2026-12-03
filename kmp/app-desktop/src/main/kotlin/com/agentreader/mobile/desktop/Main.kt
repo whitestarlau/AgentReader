@@ -417,6 +417,7 @@ private fun syncOnce(dataDir: Path): Int {
             println("pushed=${state.pushed} pulled=${state.pulled} deleted=${state.deleted} books=${state.booksUploaded}")
             for (conflict in state.settingsConflicts) println("settings conflict: ${conflict.key}")
             for (conflict in state.docConflicts) println("doc conflict: $conflict")
+            for (problem in state.bookProblems) println("book problem: $problem")
             println("SYNC: ok")
             0
         }

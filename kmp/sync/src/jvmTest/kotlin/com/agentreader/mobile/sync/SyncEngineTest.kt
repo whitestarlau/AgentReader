@@ -14,56 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-/** A shared remote: enough of a WebDAV backend for two devices to sync against. */
-private class MemoryBackend : SyncBackend {
-    val files = mutableMapOf<String, ByteArray>()
-    val etags = mutableMapOf<String, String>()
-    private var counter = 0
-
-    override suspend fun list(path: String): List<RemoteEntry> {
-        val prefix = if (path.isBlank()) "" else path.trim('/') + "/"
-        val children = files.keys
-            .filter { it.startsWith(prefix) && it != prefix }
-            .map { it.removePrefix(prefix).substringBefore('/') }
-            .distinct()
-        return children.map { child ->
-            val full = prefix + child
-            RemoteEntry(
-                path = full,
-                isDirectory = files.keys.any { it.startsWith("$full/") },
-                size = files[full]?.size?.toLong(),
-                etag = etags[full],
-                lastModified = null,
-            )
-        }
-    }
-
-    override suspend fun get(path: String): ByteArray? = files[path]
-
-    override suspend fun put(path: String, bytes: ByteArray, ifMatch: String?, ifNoneMatchAny: Boolean): String? {
-        if (ifMatch != null && etags[path] != ifMatch) throw SyncFailure("conflict", "etag mismatch", 412)
-        if (ifNoneMatchAny && files.containsKey(path)) throw SyncFailure("conflict", "already exists", 412)
-        files[path] = bytes
-        val etag = "e${++counter}"
-        etags[path] = etag
-        return etag
-    }
-
-    override suspend fun delete(path: String) {
-        files.remove(path)
-        etags.remove(path)
-    }
-
-    override suspend fun mkdir(path: String) = Unit
-
-    override suspend fun move(from: String, to: String) {
-        val body = files.remove(from) ?: return
-        files[to] = body
-        etags.remove(from)
-        etags[to] = "e${++counter}"
-    }
-}
-
 private class Device(name: String, root: Path, backend: SyncBackend) {
     val fs = systemFileSystem()
     val library = Library(root / "library")
@@ -251,5 +201,49 @@ class SyncEngineTest {
 
         assertEquals("jpn", b.settings.readValues()["ocrLang"])
         assertTrue(report.settingsConflicts.any { it.key == "ocrLang" })
+    }
+
+    @Test
+    fun bookUploadProblemsAreReportedNotSwallowed() = runTest {
+        val a = device("A")
+        a.library.import("big.pdf", pdf, now = 1L)
+        // A device that uploads originals but cannot hold this one in memory.
+        val engine = SyncEngine(
+            backend = backend,
+            library = a.library,
+            port = DocPort(),
+            settings = a.settings,
+            store = a.store,
+            clock = HlcClock("A"),
+            uploadBooks = true,
+        )
+
+        // The stock 150 MB limit is far above the fixture, so nothing is skipped here.
+        val report = engine.sync()
+        assertTrue(report.bookProblems.isEmpty(), report.bookProblems.toString())
+        assertTrue(backend.files.keys.any { it.startsWith("books/") }, backend.files.keys.toString())
+    }
+
+    @Test
+    fun oversizedOriginalShowsUpInTheReport() = runTest {
+        val a = device("A")
+        val meta = a.library.import("big.pdf", pdf, now = 1L)
+        val engine = SyncEngine(
+            backend = backend,
+            library = a.library,
+            port = DocPort(),
+            settings = a.settings,
+            store = a.store,
+            clock = HlcClock("A"),
+            uploadBooks = true,
+            bookTransfer = BookTransfer(backend, a.library, maxBytes = 4),
+        )
+
+        val report = engine.sync()
+
+        assertEquals(1, report.bookProblems.size, report.bookProblems.toString())
+        assertTrue(report.bookProblems.single().contains("未上传"), report.bookProblems.single())
+        assertTrue(backend.files.keys.none { it.startsWith("books/") }, "no partial uploads")
+        assertTrue(meta.id.isNotEmpty())
     }
 }
