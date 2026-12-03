@@ -48,6 +48,7 @@ import com.agentreader.mobile.ui.AgentReaderApp
 import com.agentreader.mobile.ui.AiSettingsController
 import com.agentreader.mobile.ui.ReaderAppState
 import com.agentreader.mobile.ui.SyncController
+import com.agentreader.mobile.ui.SyncUiState
 import com.agentreader.mobile.ui.rememberReaderAppState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,9 @@ fun main(args: Array<String>) {
     val dataDir = dataDir()
     if (args.contains(SELF_CHECK)) {
         exitProcess(selfCheck(dataDir))
+    }
+    if (args.contains("--sync-once")) {
+        exitProcess(syncOnce(dataDir))
     }
     args.indexOf("--render").takeIf { it >= 0 }?.let { index ->
         val out = Paths.get(args.getOrNull(index + 1) ?: "shelf.png")
@@ -390,6 +394,43 @@ private fun renderToPng(
     scene.close()
     println("wrote $out (${bytes.size} bytes)")
     return 0
+}
+
+/**
+ * Runs one WebDAV sync and prints the report. Handy for cron jobs, and it is the headless path
+ * the desktop settings screen uses, so a failure here is a real sync failure.
+ */
+private fun syncOnce(dataDir: Path): Int {
+    val library = Library(dataDir.resolve("library").toString())
+    val settings = SettingsFile(
+        dataDir.resolve("settings.json").toString(),
+        dataDir.resolve("settings-stamps.json").toString(),
+    )
+    val controller = SyncController(library, settings, SyncStore(dataDir.resolve("sync").toString()))
+    val config = controller.config()
+    if (config.endpoint.isBlank()) {
+        println("no sync endpoint in ${dataDir.resolve("settings.json")}")
+        return 2
+    }
+    println("syncing ${library.list().size} local documents with ${config.endpoint} (root ${config.root})")
+    runBlocking { controller.sync(config.endpoint, config.user, config.password, config.root, config.books) }
+    return when (val state = controller.state) {
+        is SyncUiState.Done -> {
+            println("pushed=${state.pushed} pulled=${state.pulled} deleted=${state.deleted} books=${state.booksUploaded}")
+            for (conflict in state.settingsConflicts) println("settings conflict: ${conflict.key}")
+            for (conflict in state.docConflicts) println("doc conflict: $conflict")
+            println("SYNC: ok")
+            0
+        }
+        is SyncUiState.Failed -> {
+            println("SYNC failed: ${state.message}")
+            1
+        }
+        else -> {
+            println("SYNC: unexpected state $state")
+            1
+        }
+    }
 }
 
 /** Read-only smoke test used by CI and by the sandboxed dev loop (`./gradlew :app-desktop:run --args=--self-check`). */

@@ -182,6 +182,28 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 | 删掉本地 `original.pdf` 后重开 | ✅ 书架标记「云端原书 · 点开时下载」 |
 | 点开该书 | ✅ 从远端下载、sha256 前缀校验通过、写回 `original.pdf`，恢复到第 4 页 |
 
+### 三端同步联调（2026-12-03）
+
+用本地 WebDAV（`tools/dav-server.py`）+ 桌面宿主 `--sync-once` + 模拟器，把真实书库跑通：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 桌面 `--sync-once`（Electron 真实书库副本 4 本 + `syncBooks=1`） | ✅ `pushed=7 pulled=3`，4 本原书（26 MB PDF、5.0/4.3/3.9 MB EPUB）上传到 `books/` |
+| 模拟器「开始同步」 | ✅ `推送 3 本 · 拉取 5 本 · 删除 0`；书架从 3 本变 7 本，新书带「云端」角标与桌面端的「第 804 页」进度 |
+| 点开云端书（26 MB PDF） | ✅ 从远端下载 → sha256 前缀校验 → 打开在第 804 页，桌面端的高亮按 quads 复现 |
+| 设置净化 | ✅ 远端 `settings/state.json` 不再包含 `syncPassword`/`aiApiKey`/`webSearchApiKey`/`syncDeviceId`/`syncEndpoint`/`syncUser`/`syncRoot`，本地全部保留 |
+
+这一轮修出两个真 bug：
+
+1. **设备身份上云**：`syncDeviceId` 存在 `settings.json` 里且被当成可同步键，两台设备会互换个身份，
+   每次同步都报一条冲突。加入 `LOCAL_ONLY_KEYS`；实测同步后本地 id 不变、远端无该键。
+2. **连接参数互相覆盖**：`syncEndpoint`/`syncUser`/`syncRoot` 原来会同步，桌面（`127.0.0.1`）与
+   模拟器（`10.0.2.2`）互相改写，实测导致桌面把地址改成模拟器专用地址后直接 502。
+   三项一并按「与本机绑定」处理；`syncBooks` 仍同步（那是偏好，不是连接信息）。
+
+附带修正：`pulled` 计数原来把「首次同步推出的书」也算成拉取（`pushed=4` 却报 `pulled=7`），
+改为「合并后本地内容确实变了才算拉取」；同步返回书架时刷新书单（原来要重启才看得到新书）。
+
 ### 全量回归与修整（2026-12-03，M3 收尾）
 
 一轮模拟器回归（书架 → PDF/EPUB → 目录/搜索/标注/框选 → 对话/Markdown/导出/@ 提及 → 设置 → 云同步）后发现并修掉：

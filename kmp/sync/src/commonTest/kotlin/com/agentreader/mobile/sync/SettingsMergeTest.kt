@@ -126,4 +126,26 @@ class SettingsMergeTest {
         assertEquals("/Users/me/models", next["ttsSherpaModelDir"])
         assertEquals(null, next["ocrLang"])
     }
+
+    @Test
+    fun deviceIdentityNeverLeavesTheMachine() {
+        val local = state(mapOf("syncDeviceId" to "dev-a", "ocrLang" to "eng"))
+        val remote = state(
+            mapOf("syncDeviceId" to "dev-b", "ocrLang" to "eng"),
+            mtimes = mapOf("syncDeviceId" to Stamp(99, "b"), "ocrLang" to Stamp(10, "a")),
+        )
+
+        val result = mergeSettings(base = null, localRaw = local, remoteRaw = remote)
+
+        assertTrue(!result.state.values.containsKey("syncDeviceId"), result.state.values.toString())
+        assertTrue(result.conflicts.none { it.key == "syncDeviceId" }, "device identity is not a conflict")
+        assertEquals("eng", result.state.values["ocrLang"])
+    }
+
+    @Test
+    fun sanitizeDropsTheDeviceId() {
+        val sanitized = SettingsSanitizer.sanitize(state(mapOf("syncDeviceId" to "dev-a", "ocrLang" to "eng")))
+        assertTrue(!sanitized.state.values.containsKey("syncDeviceId"))
+        assertTrue(sanitized.dropped.contains("syncDeviceId"))
+    }
 }

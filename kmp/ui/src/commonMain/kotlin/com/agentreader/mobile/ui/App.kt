@@ -117,7 +117,15 @@ fun AgentReaderApp(
             Box(Modifier.fillMaxSize()) {
                 val doc = state.opened
                 if (showSync && syncController != null && aiSettings != null) {
-                    SyncScreen(controller = syncController, ai = aiSettings, onBack = { showSync = false })
+                    SyncScreen(
+                        controller = syncController,
+                        ai = aiSettings,
+                        onBack = {
+                            showSync = false
+                            // A sync may have added or removed books; the shelf list is a snapshot.
+                            state.refresh()
+                        },
+                    )
                 } else if (doc == null) {
                     ShelfScreen(
                         state = state,

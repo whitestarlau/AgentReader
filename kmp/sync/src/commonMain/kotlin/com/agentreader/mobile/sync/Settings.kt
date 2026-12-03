@@ -39,6 +39,17 @@ object SettingsSanitizer {
         "ttsSherpaModelDir",
         "ttsSherpaVocoder",
         "syncPassword",
+        // The desktop keeps its device id in `sync/config.json`; we keep it in settings.json, so
+        // it has to be excluded here too — otherwise two devices trade identities and every sync
+        // reports a conflict on this key (and one side's HLC stamps start claiming the other's id).
+        "syncDeviceId",
+        // Connection settings are per device: a phone reaches the same WebDAV through
+        // `10.0.2.2` or a router address while the desktop uses `127.0.0.1`, and the password is
+        // local-only anyway. Syncing them means the last device to sync rewrites everyone else's
+        // endpoint, which is how we ended up talking to an unreachable address.
+        "syncEndpoint",
+        "syncUser",
+        "syncRoot",
     )
 
     private val ABS_PATH = Regex("""^(?:/Users/|/home/|/Volumes/|/private/|/opt/|[A-Za-z]:\\)""")

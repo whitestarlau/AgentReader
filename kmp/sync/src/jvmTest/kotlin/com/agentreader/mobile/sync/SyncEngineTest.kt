@@ -166,13 +166,15 @@ class SyncEngineTest {
 
         val body = backend.files.getValue("settings/state.json").decodeToString()
         assertTrue(body.contains("ocrLang"), body)
-        assertTrue(body.contains("syncEndpoint"), body)
+        // Connection details are per device; they must not travel either.
+        assertTrue(!body.contains("dav.example.com"), body)
         assertTrue(!body.contains("s3cret-app-password"), body)
         assertTrue(!body.contains("sk-live-123"), body)
         assertTrue(!body.contains("tvly-123"), body)
         // The local file keeps them: they are device-only, not deleted.
         assertEquals("s3cret-app-password", a.settings.readValues()["syncPassword"])
         assertEquals("sk-live-123", a.settings.readValues()["aiApiKey"])
+        assertEquals("https://dav.example.com/", a.settings.readValues()["syncEndpoint"])
     }
 
     @Test

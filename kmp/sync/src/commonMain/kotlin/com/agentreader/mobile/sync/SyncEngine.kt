@@ -360,7 +360,10 @@ class SyncEngine(
                 runCatching { BookTransfer(backend, library).upload(docId) }.also { requests++ }
             }
             pushed++
-            if (base == null) pulled++
+            // The first sync has no baseline, so "remote changed this" cannot be told apart from
+            // "this is simply new". Only count real downloads as pulls; the report otherwise
+            // claims to have pulled everything it just pushed.
+            if (!sameDocState(local, merged.state)) pulled++
         }
         store.writeIndex(index)
 
@@ -381,6 +384,10 @@ class SyncEngine(
         }
         return out
     }
+
+    /** True when the merge left the local copy untouched, i.e. nothing came down. */
+    private fun sameDocState(a: DocState, b: DocState): Boolean =
+        json.encodeToString(DocState.serializer(), a) == json.encodeToString(DocState.serializer(), b)
 
     private fun listDocBases(): Set<String> {
         val dir = store.root / "base"
