@@ -60,6 +60,19 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val webSearchConfig: () -> com.agentreader.mobile.ai.WebSearchConfig? = {
+            val values = settingsFile.readValues()
+            if (values["webSearchEnabled"] != "1") {
+                null
+            } else {
+                com.agentreader.mobile.ai.WebSearchConfig(
+                    backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
+                    apiKey = values["webSearchApiKey"].orEmpty(),
+                    maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                )
+            }
+        }
+
         setContent {
             val state = rememberReaderAppState(engine)
             val context = LocalContext.current
@@ -89,6 +102,7 @@ class MainActivity : ComponentActivity() {
                 syncController = syncController,
                 aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile),
                 aiConfig = aiConfig,
+                webSearchConfig = webSearchConfig,
                 saveFile = { name, _, bytes ->
                     pendingExport = name to bytes
                     exportLauncher.launch(name)

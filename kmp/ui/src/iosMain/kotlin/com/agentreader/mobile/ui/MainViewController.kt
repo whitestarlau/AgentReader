@@ -61,6 +61,14 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
             api = values["aiApi"].orEmpty().ifEmpty { "openai" },
         )
     }
+    val webSearchConfig: () -> com.agentreader.mobile.ai.WebSearchConfig? = {
+        val values = settingsFile.readValues()
+        if (values["webSearchEnabled"] != "1") null else com.agentreader.mobile.ai.WebSearchConfig(
+            backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
+            apiKey = values["webSearchApiKey"].orEmpty(),
+            maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
+        )
+    }
     val state = rememberReaderAppState(engine)
     val scope = rememberCoroutineScope()
     val picker = remember { IosDocumentPicker() }
@@ -69,6 +77,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         syncController = syncController,
         aiSettings = AiSettingsController(settingsFile),
         aiConfig = aiConfig,
+        webSearchConfig = webSearchConfig,
         onPickFile = {
             scope.launch {
                 picker.pick()?.let { (name, bytes) -> state.import(name, bytes) }

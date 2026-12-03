@@ -25,7 +25,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         messages = body.get("messages", [])
-        has_tool_result = any(m.get("role") == "tool" for m in messages)
+        has_tool_result = bool(messages) and messages[-1].get("role") == "tool"
         system = " ".join(m.get("content", "") for m in messages if m.get("role") == "system")
         print("REQ has_context=%s system_len=%d" % ("引用" in system, len(system)), flush=True)
 
@@ -36,12 +36,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         if not has_tool_result:
+            wants_web = any(m.get("role") == "user" and "web" in m.get("content", "") for m in messages)
+            if wants_web:
+                call = {"name": "web_search", "arguments": "{\"query\":\"Kotlin Multiplatform\"}"}
+            else:
+                call = {"name": "read_page", "arguments": "{\"page\":1}"}
             self._send_event(json.dumps({
                 "choices": [{"delta": {"tool_calls": [{
                     "index": 0,
                     "id": "call_mock_1",
                     "type": "function",
-                    "function": {"name": "read_page", "arguments": "{\"page\":1}"},
+                    "function": call,
                 }]}}],
             }))
             self._send_event(json.dumps({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}))

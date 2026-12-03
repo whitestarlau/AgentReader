@@ -15,6 +15,9 @@ class AiSettingsController(private val settings: SettingsFile) {
     var model by mutableStateOf(settings.readValues()["aiModel"].orEmpty())
     var apiKey by mutableStateOf(settings.readValues()["aiApiKey"].orEmpty())
     var api by mutableStateOf(settings.readValues()["aiApi"].orEmpty().ifEmpty { "openai" })
+    var webSearchEnabled by mutableStateOf(settings.readValues()["webSearchEnabled"] == "1")
+    var webSearchBackend by mutableStateOf(settings.readValues()["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" })
+    var webSearchApiKey by mutableStateOf(settings.readValues()["webSearchApiKey"].orEmpty())
 
     fun save() {
         val values = settings.readValues().toMutableMap()
@@ -22,6 +25,9 @@ class AiSettingsController(private val settings: SettingsFile) {
         values["aiModel"] = model.trim()
         values["aiApiKey"] = apiKey.trim()
         values["aiApi"] = api.trim().ifEmpty { "openai" }
+        values["webSearchEnabled"] = if (webSearchEnabled) "1" else "0"
+        values["webSearchBackend"] = webSearchBackend.trim().ifEmpty { "duckduckgo" }
+        values["webSearchApiKey"] = webSearchApiKey.trim()
         settings.writeValues(values)
     }
 }

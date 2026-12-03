@@ -82,6 +82,25 @@ fun SyncScreen(controller: SyncController, ai: AiSettingsController, onBack: () 
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(checked = ai.webSearchEnabled, onCheckedChange = { ai.webSearchEnabled = it })
+                Text("联网搜索（web_search 工具）")
+            }
+            OutlinedTextField(
+                value = ai.webSearchBackend,
+                onValueChange = { ai.webSearchBackend = it },
+                label = { Text("搜索后端（duckduckgo / tavily / brave / exa）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = ai.webSearchApiKey,
+                onValueChange = { ai.webSearchApiKey = it },
+                label = { Text("搜索 API Key（DuckDuckGo 不需要）") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
             TextButton(onClick = { ai.save() }) { Text("保存 AI 设置") }
             Text("云同步", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(

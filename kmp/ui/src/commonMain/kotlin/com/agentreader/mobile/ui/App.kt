@@ -44,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.ai.AiConfig
+import com.agentreader.mobile.ai.WebSearchConfig
 import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.DocMeta
 import com.agentreader.mobile.engine.LoadedDocument
@@ -79,6 +80,7 @@ fun AgentReaderApp(
     syncController: SyncController? = null,
     aiSettings: AiSettingsController? = null,
     aiConfig: () -> AiConfig? = { null },
+    webSearchConfig: () -> WebSearchConfig? = { null },
     saveFile: ((String, String, ByteArray) -> Unit)? = null,
 ) {
     MaterialTheme(
@@ -105,7 +107,7 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig, saveFile)
+                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile)
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -217,6 +219,7 @@ private fun ReaderScreen(
     state: ReaderAppState,
     doc: LoadedDocument,
     aiConfig: () -> AiConfig?,
+    webSearchConfig: () -> WebSearchConfig?,
     saveFile: ((String, String, ByteArray) -> Unit)?,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
@@ -241,6 +244,7 @@ private fun ReaderScreen(
             configProvider = aiConfig,
             scope = scope,
             currentText = { doc.text(view.currentLocation) },
+            webSearchConfig = webSearchConfig,
         )
     }
 

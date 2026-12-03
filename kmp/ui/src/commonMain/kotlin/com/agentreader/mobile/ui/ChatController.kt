@@ -12,7 +12,12 @@ import com.agentreader.mobile.ai.ChatExporter
 import com.agentreader.mobile.ai.ChatMessage
 import com.agentreader.mobile.ai.ConversationMeta
 import com.agentreader.mobile.ai.ConversationStore
+import com.agentreader.mobile.ai.CompositeToolBox
 import com.agentreader.mobile.ai.DocTools
+import com.agentreader.mobile.ai.ToolBox
+import com.agentreader.mobile.ai.WebSearchConfig
+import com.agentreader.mobile.ai.WebSearchTool
+import com.agentreader.mobile.ai.createSearchBackend
 import com.agentreader.mobile.ai.StoredMessage
 import com.agentreader.mobile.ai.buildSystemPrompt
 import com.agentreader.mobile.ai.createChatProvider
@@ -44,6 +49,7 @@ class ChatController(
     private val configProvider: () -> AiConfig?,
     private val scope: CoroutineScope,
     private val currentText: () -> String?,
+    private val webSearchConfig: () -> WebSearchConfig? = { null },
 ) {
     private val store = ConversationStore(library)
     private val docId = document.meta.id
@@ -156,6 +162,15 @@ class ChatController(
         return blocks.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
+    private fun buildTools(): ToolBox {
+        val parts = mutableListOf<ToolBox>(DocTools(document))
+        val searchConfig = webSearchConfig()
+        if (searchConfig != null) {
+            createSearchBackend(searchConfig)?.let { parts += WebSearchTool(it, searchConfig.maxResults) }
+        }
+        return CompositeToolBox(parts)
+    }
+
     fun renameActive(title: String) {
         val conversation = active ?: return
         val clean = title.trim()
@@ -194,13 +209,14 @@ class ChatController(
         messages += UiMessage(role = "user", text = trimmed)
 
         val history = store.chatMessages(docId, conversation.id).toMutableList()
+        val toolBox = buildTools()
         val system = buildSystemPrompt(
             title = document.meta.displayTitle(),
             format = document.format,
             pageCount = document.knownPageCount(),
             chapterCount = document.kite.chapterCount,
             currentText = currentText(),
-            tools = DocTools(document).definitions,
+            tools = toolBox.definitions,
         )
         history.add(0, ChatMessage(role = "system", content = system))
         contextFor(trimmed)?.let { referenced ->
@@ -211,7 +227,7 @@ class ChatController(
         streamedText = ""
         streamedTools.clear()
         job = scope.launch {
-            val engine = ChatEngine(createChatProvider(config), config, DocTools(document))
+            val engine = ChatEngine(createChatProvider(config), config, toolBox)
             val before = history.size
             try {
                 engine.run(history).collect { event ->
