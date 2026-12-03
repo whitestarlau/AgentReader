@@ -9,3 +9,8 @@ local.properties
 .konan/
 .build/
 
+# Desktop host scratch: test data copy, redirected HOME (skiko cache), Xcode build dirs
+.desktop-test/
+.dev-home/
+.xcode-derived/
+.xcode-tmp/

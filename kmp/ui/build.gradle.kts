@@ -16,6 +16,9 @@ kotlin {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_11) }
     }
 
+    // Desktop (Compose for Desktop): the third host, see docs/kmp-plan.md M5.
+    jvm()
+
     iosArm64()
     iosSimulatorArm64()
 
@@ -38,6 +41,10 @@ kotlin {
             api(compose.ui)
             implementation(libs.kitepdf.compose.viewer)
             implementation(libs.kotlinx.coroutines.core)
+        }
+        jvmMain.dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutines.swing)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

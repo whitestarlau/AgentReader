@@ -11,9 +11,9 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:ui` | ✅ 书架 + 阅读器骨架 | Compose Multiplatform 界面，`KiteDocView` 阅读 PDF/EPUB |
 | `:app-android` | ✅ debug APK | 宿主 + SAF 导入 + Open-with |
 | `:app-ios` | ✅ 工程 + Swift 宿主 | SwiftUI 包一层 `MainViewController()`；iOS 平台运行时需本机安装 |
+| `:app-desktop` | ✅ Compose Desktop 宿主 | 读同一份 `{userData}/library`；AWT 文件对话框；`--self-check` / `--render` 便于无头验证 |
 | `:sync` | ✅ 逻辑 + WebDAV + 引擎 | HLC 时钟、三方合并、墓碑、`DocPort`、WebDAV 客户端、`SyncEngine`；Android 设置页有最小同步入口 |
 | `:ai` | ✅ 内核 + 聊天页 | OpenAI 兼容/Anthropic 流式、工具循环、文档工具、会话 JSONL；阅读页有聊天界面 |
-| `:app-desktop` | ⏳ M5 | Compose Desktop 宿主 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
 ## 构建
@@ -42,6 +42,25 @@ export KONAN_DATA_DIR="$PWD/.konan"
 - 书库格式与桌面版一致（`library/{docId}/doc.json`、`annotations.json`、`chats/*.jsonl` 等），不转换。
 - `docId = sha256(原始字节) 前 16 位十六进制`，与桌面版相同。
 - 写 JSON 时保留未知字段与 `updatedAt`/`deviceId` 同步戳。
+
+## 桌面宿主（M5 起步）
+
+```bash
+./gradlew :app-desktop:run                      # 1280×880 窗口，直接打开 Electron 版同一份书库
+./gradlew :app-desktop:run --args="--open ~/Downloads/x.pdf"   # 导入并打开
+./gradlew :app-desktop:run --args="--self-check"               # 只读自检：列书、开首页、渲封面、打一段正文
+./gradlew :app-desktop:run --args="--render /tmp/shot.png --doc 0"  # 离屏渲染真实 UI 成 PNG
+```
+
+`{userData}`：macOS `~/Library/Application Support/AgentReader`、Windows `%APPDATA%\AgentReader`、
+Linux `~/.config/AgentReader`，与 Electron 版一致；`AGENTREADER_DATA_DIR` 可覆盖（测试用）。
+
+沙盒机器上两个额外变量（Skiko 会往 `~/.skiko` 写锁文件）：
+
+```bash
+AGENTREADER_DEV_HOME=$PWD/.dev-home     # 作为 -Duser.home 传给 app JVM
+AGENTREADER_DATA_DIR=$PWD/.desktop-test # 用书库副本，别动真实数据
+```
 
 ## 本地 WebDAV 验证
 

@@ -684,3 +684,4 @@ M0 ── M1 ── M2
 | 2026-12-02 | **M3 续**：@ 提及（`@P页码` / `@C章号` / `@A标注id`，输入时出候选，发送时把对应正文注入本轮 system 上下文）；会话重命名/删除（后端已有，UI 菜单接入）。模拟器验证提及候选与上下文注入（假模型日志 `has_context=True`）；重命名 UI 未在模拟器里点通。 |
 | 2026-12-03 | **M3 联网搜索**：`web_search` 工具与四种后端（DuckDuckGo 无 key、Tavily/Brave/Exa 需 key），结果包 `<untrusted_web_result>`；设置页新增开关/后端/Key。模拟器验证工具被调用与错误回传（本机模拟器无外网，真实搜索未验）。 |
 | 2026-12-03 | **全量回归与修整**：修掉设置页不可滚动（云同步字段够不着）、首次同步绕过净化器导致密码/Key 上云、设置改动不带戳、阅读页与对话页顶栏拥挤、搜索面板不聚焦、搜索结果只有匹配词、书架无封面；`:ai` 的 JVM-only API 让 iOS framework 自 M3 起一直编译失败，已修并恢复 `linkDebugFrameworkIosSimulatorArm64`。engine 13 / sync 39 / ai 13 单测全绿。 |
+| 2026-12-03 | **M5 起步（桌面宿主）**：`:ui` 加 `jvm()` 目标，新增 `:app-desktop`（Compose Desktop，AWT 文件对话框）；直接读 Electron 版 `{userData}` 书库，实测 4 本真实书籍（910 页中文 PDF + 3 本 EPUB）全部打开、封面与目录正常，离屏渲染（`ImageComposeScene`）出的书架与阅读页截图与移动端一致。附 `--self-check` / `--render` 两个无头验证入口。 |

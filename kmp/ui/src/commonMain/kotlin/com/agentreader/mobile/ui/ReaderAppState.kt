@@ -57,27 +57,33 @@ class ReaderAppState(
     }
 
     fun open(id: String) {
-        scope.launch {
-            busy = true
-            error = null
-            runCatching {
-                val first = runCatching { withContext(Dispatchers.Default) { engine.open(id) } }
-                first.getOrElse { failure ->
-                    val missingOriginal = failure is DocumentOpenException &&
-                        failure.message?.contains("Missing original", ignoreCase = true) == true
-                    if (!missingOriginal) throw failure
-                    val downloaded = downloader?.invoke(id) ?: false
-                    if (!downloaded) throw failure
-                    withContext(Dispatchers.Default) { engine.open(id) }
-                }
+        scope.launch { openNow(id) }
+    }
+
+    /**
+     * Opens [id] inline. Hosts that must show a document on the very first composition (and the
+     * desktop screenshot harness) call this before the UI exists; the shelf uses [open].
+     */
+    suspend fun openNow(id: String) {
+        busy = true
+        error = null
+        runCatching {
+            val first = runCatching { withContext(Dispatchers.Default) { engine.open(id) } }
+            first.getOrElse { failure ->
+                val missingOriginal = failure is DocumentOpenException &&
+                    failure.message?.contains("Missing original", ignoreCase = true) == true
+                if (!missingOriginal) throw failure
+                val downloaded = downloader?.invoke(id) ?: false
+                if (!downloaded) throw failure
+                withContext(Dispatchers.Default) { engine.open(id) }
             }
-                .onSuccess { doc ->
-                    opened?.close()
-                    opened = doc
-                }
-                .onFailure { error = (it as? DocumentOpenException)?.message ?: it.message ?: "打开失败" }
-            busy = false
         }
+            .onSuccess { doc ->
+                opened?.close()
+                opened = doc
+            }
+            .onFailure { error = (it as? DocumentOpenException)?.message ?: it.message ?: "打开失败" }
+        busy = false
     }
 
     fun backToShelf() {

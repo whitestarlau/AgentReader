@@ -199,9 +199,25 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 
 仍只能真机验证：长按划词高亮（adb 合成手势触发不了 KitePDF 的长按选区）。
 
+### 桌面宿主（M5 起步，2026-12-03）
+
+`:ui` 增加 `jvm()` 目标，新增 `:app-desktop`（Compose for Desktop 1.13）。
+
+| 步骤 | 结果 |
+| --- | --- |
+| `./gradlew :app-desktop:run` | ✅ 进程起来、窗口创建成功（窗口列表可见 `MainKt 1280×875`）、无异常；Skiko 需要可写的 `user.home`，沙盒机器用 `AGENTREADER_DEV_HOME` 重定向到工作区 |
+| `--self-check` 对着 Electron 版真实书库（4 本） | ✅ 全部打开：910 页中文 PDF（77 条目录、封面 202 KB）、三本 EPUB（296/507/36 条目录、封面 79–387 KB）；印证 `sha256[:16]` 与 `doc.json` 契约在桌面端同样成立 |
+| `--render` 离屏渲染书架 | ✅ 封面网格、标题、`PDF · 第 804 页` 进度、`⋮` 菜单均与移动端一致；用 `ImageComposeScene` 出图，绕开 macOS 屏幕录制权限 |
+| `--render --doc 0` 离屏渲染阅读页 | ✅ 真实 910 页 PDF 第 804 页（含中文表格）、顶栏 `804 / 910`、库中原有高亮按 quads 复现 |
+| 与 Electron 共存 | ✅ 数据目录同源（`~/Library/Application Support/AgentReader`），`doc.json`/`annotations.json` 双向可读；测试用 `AGENTREADER_DATA_DIR` 指到书库副本，未改动真实数据 |
+| AWT 文件对话框（导入/导出） | 已接 `FileDialog`；窗口被系统挡住时无法截图确认交互，需人工点一次 |
+
+已知未做：桌面菜单栏/快捷键、拖放导入、多窗口、jpackage 打包产物（`packageDmg` 等随 M5 收尾）。
+
 ## 7. 下一步（按计划）
 
-1. 真机/模拟器跑一次 APK：书架 → 导入 PDF → 翻页 → 返回（本机无连接设备，未验证）。
-2. iOS 宿主（SwiftUI + `AgentReaderKit.framework`）与文档选择器。
-3. 阅读器补齐：目录、搜索、划词高亮、矩形框选、进度恢复。
+1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；
+   Kotlin 侧 framework 与 Swift 侧 typecheck 均已通过，缺的是设备/模拟器。
+2. 桌面收尾（M5）：菜单栏与快捷键、拖放导入、`packageDmg`/`Msi` 产物、与 Electron 版的切换开关。
+3. 真机验证：长按划词高亮、EPUB 重排后 `textRange` 稳定性（adb 合成手势触发不了 KitePDF 长按选区）。
 4. 10 份真实文档的行为/性能基线（`docs/kmp-plan.md` §8.2）。
