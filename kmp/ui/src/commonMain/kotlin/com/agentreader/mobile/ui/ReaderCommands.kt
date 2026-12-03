@@ -40,6 +40,10 @@ class ReaderCommands {
     var layout by mutableStateOf(ReaderLayoutMode.Paged)
         private set
 
+    /** True while a sheet, the chat screen or rect mode is on top of the page. */
+    var hasOverlay by mutableStateOf(false)
+        private set
+
     private var panelHandler: ((ReaderPanelKind) -> Unit)? = null
     private var layoutHandler: ((ReaderLayoutMode) -> Unit)? = null
     private var pageHandler: ((Int) -> Unit)? = null
@@ -77,6 +81,7 @@ class ReaderCommands {
 
     internal fun detach() {
         hasDocument = false
+        hasOverlay = false
         panelHandler = null
         layoutHandler = null
         pageHandler = null
@@ -86,5 +91,9 @@ class ReaderCommands {
 
     internal fun reportLayout(mode: ReaderLayoutMode) {
         layout = mode
+    }
+
+    internal fun reportOverlay(open: Boolean) {
+        hasOverlay = open
     }
 }

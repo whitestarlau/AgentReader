@@ -388,6 +388,7 @@ private fun ReaderScreen(
             onChat = { showChat = true },
             onEscape = {
                 when {
+                    showChat -> showChat = false
                     rectMode -> rectMode = false
                     panel != ReaderPanel.None -> panel = ReaderPanel.None
                     else -> Unit
@@ -405,8 +406,8 @@ private fun ReaderScreen(
         onLayoutChanged?.invoke(layout.toMode())
     }
 
-    LaunchedEffect(commands, showChat) {
-        // Escape from the chat screen belongs to the chat's own back button; nothing to do here.
+    LaunchedEffect(commands, panel, rectMode, showChat) {
+        commands?.reportOverlay(panel != ReaderPanel.None || rectMode || showChat)
     }
 
     LaunchedEffect(annotations.toList()) {

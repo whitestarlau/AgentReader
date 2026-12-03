@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -97,8 +98,14 @@ class MainActivity : ComponentActivity() {
                 incoming = null
                 importFromUri(context, uri, state)
             }
+            val commands = remember { com.agentreader.mobile.ui.ReaderCommands() }
+            // System back: close the top-most sheet/chat, otherwise go back to the shelf.
+            BackHandler(enabled = state.opened != null) {
+                if (commands.hasOverlay) commands.escape() else state.backToShelf()
+            }
             AgentReaderApp(
                 state = state,
+                commands = commands,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
                 syncController = syncController,
                 aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile),
