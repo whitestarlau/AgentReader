@@ -17,6 +17,20 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:ai` | ✅ 内核 + 聊天页 | OpenAI 兼容/Anthropic 流式、工具循环、文档工具、会话 JSONL；阅读页有聊天界面 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
+## 一键运行
+
+```bash
+cd kmp
+./run.sh              # 桌面版（直接开窗口）
+./run.sh android      # 构建 APK、装到设备/模拟器并启动
+./run.sh ios          # 只编译 iOS framework
+./run.sh test         # 五个模块的 JVM 单测
+```
+
+脚本自己会设好 `JAVA_HOME`（优先 Android Studio 的 JBR 21）、把 Gradle/SDK/Kotlin-Native 缓存指到
+工作区内，并挑一个可写的书库目录：默认用 Electron 版那份 `{userData}`；不可写时复制一份到
+`kmp/.run-data/` 并在启动时说明（改动不会影响原书库）。
+
 ## 构建
 
 需要 JDK 21（Android Studio 自带的 JBR 即可）、Android SDK（platform 36、build-tools 36）、Xcode 16。
