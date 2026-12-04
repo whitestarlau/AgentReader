@@ -610,6 +610,7 @@ M0 ── M1 ── M2
 | R18 | sherpa-onnx 无 Maven Central、无 KMP API | 高 | 高 | 自建产物仓（AAR/jar 镜像）；iOS 用 cinterop 包 xcframework；M0 四端各跑通一个模型 |
 | R19 | 后续若加 `kitepdf-javascript`/`media`，会引入 MPL-2.0 / LGPL | 中 | 中 | 本计划排除；若产品要求，单独做许可评估（KiteJS 文件级 copyleft、FFmpeg 重新链接义务） |
 | R20 | 本地偏好（视图/缩放/单双栏/导出选项）无法从 localStorage 迁移 | 低 | 高 | 一次性重置并在迁移提示里说明 |
+| R22 | Kotlin/Native 预编译平台库与 Xcode SDK 版本不匹配，iOS 应用链接失败（静态框架不解析未定义符号，此前误以为通过） | **高** | **高** | 升级 Xcode 到 K/N 期望的版本；或等匹配 Xcode 16.4 的 K/N（需同版本 KitePDF）。已验证非代码问题：stash 掉 iOS 改动后基线同样报错 |
 | R21 | jpackage 产物在 Apple Silicon 上是否自带 ad-hoc 签名未验证 | 高 | 中 | M0 实测启动；不签就用 `codesign -s - --force --deep` 补 ad-hoc（免费，无需证书）；仍不做公证 |
 
 ---
@@ -694,3 +695,4 @@ M0 ── M1 ── M2
 | 2026-12-04 | **M4 续**：句子高亮跟随朗读（引擎 `quadsForText` 与 `doc.text()` 共用同一字符串，偏移天然对齐；朗读句以橙色临时高亮渲染，不落盘）；设置页新增「朗读」Tab，语速 0.5–2.5×（七档快捷键）与五档引擎策略写入 `settings.json` 并参与同步。模拟器实测：高亮逐句移动、1.3× 与「仅本地」生效并落盘、「仅在线」给出可操作报错。 |
 | 2026-12-04 | **M4 续**：朗读条加「上一句/下一句」，按句步进；语义修正两处——相对屏幕上那句回退（避免读完后退两句）、暂停时步进保持暂停。模拟器 15→16→15→14 全程 paused。单测 +5（逐句顺序、偏移、边界钳制、暂停步进、空页报错）。 |
 | 2026-12-04 | **M4 续（后台播放）**：朗读改由应用级 `ReadAloudHost` 持有（不随 Activity 生死），Android 增加前台服务 + 通知（上一句/暂停/下一句/停止）+ `MediaSessionCompat`（锁屏、耳机线控同一路径）；通知按钮走广播以容忍服务重建。实测：按 Home 后朗读继续、通知进度推进、通知里暂停/播放生效、返回应用时页面已自动翻到第 4 页且朗读条一致、停止后服务与通知一起消失。另修 `TtsChain.mode` 需重启才生效的问题。 |
+| 2026-12-04 | **M4 续（iOS）**：补 `AVAudioSession`（`.playback`+`.spokenAudio`）、`UIBackgroundModes: audio`、`MPNowPlayingInfoCenter` 与 `MPRemoteCommandCenter`（锁屏/耳机控制同一路径），Xcode 工程补 MediaPlayer/AVFAudio 链接。**同时查明一个从 M2 起就存在的阻塞**：Kotlin/Native 2.4.21 的平台库按更新的 Xcode SDK 生成，本机 Xcode 16.4 的 SDK 缺 `AVAssetExportPresetHEVC4320x2160` 等符号，iOS **应用**链接失败（用 stash 掉本轮改动后的基线复现，故非本轮引入）；静态框架不解析未定义符号，所以此前「framework 链接通过」是假象。解法：升级 Xcode，或等与 Xcode 16.4 匹配的 K/N（需同时换 KitePDF）。 |

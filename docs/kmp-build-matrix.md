@@ -198,6 +198,40 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### iOS：音频会话与锁屏控制，以及一个必须先解决的链接问题（2026-12-04）
+
+**代码侧完成**（编译与 typecheck 通过）：
+
+| 部分 | 做法 |
+| --- | --- |
+| 音频会话 | `AVAudioSession` 设 `.playback` + `.spokenAudio`（锁屏可继续、不被静音键掐断），`Info.plist` 加 `UIBackgroundModes: audio` |
+| 锁屏信息 | `MPNowPlayingInfoCenter` 写入当前句（标题）+「朗读 x/y」（副标题）+ 播放速率 |
+| 远程控制 | `MPRemoteCommandCenter` 的 play / pause / toggle / next / previous / stop 直接驱动 `ReadAloudController`，与手机上的按钮同一条路径 |
+| 宿主 | `IosReadAloudController` 在 `MainViewController` 里创建，随屏幕存活；Xcode 工程补 `-framework MediaPlayer -framework AVFAudio`（`AgentReaderKit` 里确实有 `MPNowPlayingInfoCenter` / `AVAudioSession` 的未定义符号，不补会链接失败） |
+
+**但发现一个更早存在的硬问题：iOS 应用在本机根本链接不起来。**
+
+我写了个最小链接探针（`swiftc` + `AgentReaderKit` + 模拟器 SDK），报几十个未定义符号，例如
+`_AVAssetExportPresetHEVC4320x2160`、`_xpc_session_set_peer_requirement`。这些来自
+`liborg.jetbrains.kotlin.native.platform.AVFoundation-cache.a.o` —— 也就是 **Kotlin/Native
+2.4.21 预编译平台库是按更新的 Xcode SDK 生成的**，而本机是 Xcode 16.4 / iOS 18.5 SDK，
+SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
+
+关键证据：把本轮 iOS 改动 `git stash` 掉、重新 `linkDebugFrameworkIosSimulatorArm64` 之后再跑同一个探针，
+**报错完全相同**（同样 24 个 `AVAssetExportPreset*` 未定义）。所以这不是本轮引入的，
+而是从 M2 起就存在：之前只验证到 `linkDebugFrameworkIosSimulatorArm64`——它产的是静态框架，
+**静态框架不解析未定义符号**，所以「链接成功」从来不代表能装进 App。
+
+可行的解法（按成本排序）：
+
+1. **升级 Xcode** 到包含这些符号的版本（K/N 2.4.21 期望的那一代），最干净；
+2. 降 Kotlin/Native 到与 Xcode 16.4 匹配的版本 —— 但 KitePDF 0.14.0 的 klib 是用 2.4.x 生成的，
+   klib 向后不兼容，需要同时降 KitePDF（目前没有更低版本）；
+3. `-Wl,-undefined,dynamic_lookup` 强行放行 —— 运行期才崩，且 App Store 审核有风险，不采用。
+
+结论：iOS 的**代码**已经补齐到「与 Android 同等能力」，但**能跑起来**要等 Xcode/Kotlin 版本对齐。
+这件事必须写进计划的风险项，而不是留到最后才发现。
+
 ### M4 续：后台播放与锁屏控制（2026-12-04）
 
 朗读必须能锁屏继续、能从耳机线控，这是「能不能用」的分界线。

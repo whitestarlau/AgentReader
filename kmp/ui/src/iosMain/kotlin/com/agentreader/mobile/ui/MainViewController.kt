@@ -76,6 +76,13 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
     val picker = remember { IosDocumentPicker() }
     val exporter = remember { IosFileExporter() }
 
+    // Read-aloud for iOS: one controller for the whole screen, with the audio session and
+    // lock-screen controls installed as soon as it exists.
+    val readAloud = remember { IosReadAloudController(settingsFile) }
+    DisposableEffect(readAloud) {
+        onDispose { readAloud.close() }
+    }
+
     // Files delivered by other apps land here; on a cold start they wait in IosIncoming.
     DisposableEffect(state) {
         IosIncoming.listen { name, bytes -> state.import(name, bytes) }
@@ -94,8 +101,9 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         },
         initialLayout = ReaderLayoutPreference.read(settingsFile).toKiteLayout(),
         onLayoutChanged = { mode -> ReaderLayoutPreference.write(settingsFile, mode) },
-        ttsEngineFactory = { com.agentreader.mobile.tts.IosSystemTtsEngine() },
         ttsSettings = settingsFile,
+        readAloudController = readAloud.controller,
+        onReadAloudActiveChanged = { active -> readAloud.setActive(active) },
         saveFile = { name, _, bytes -> exporter.export(name, bytes) },
     )
 }

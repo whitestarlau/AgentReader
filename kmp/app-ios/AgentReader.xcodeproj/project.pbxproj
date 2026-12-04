@@ -189,6 +189,10 @@
 					"$(inherited)",
 					"-framework",
 					AgentReaderKit,
+					"-framework",
+					MediaPlayer,
+					"-framework",
+					AVFAudio,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentreader.mobile.ios;
 				PRODUCT_NAME = AgentReader;
@@ -216,6 +220,10 @@
 					"$(inherited)",
 					"-framework",
 					AgentReaderKit,
+					"-framework",
+					MediaPlayer,
+					"-framework",
+					AVFAudio,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.agentreader.mobile.ios;
 				PRODUCT_NAME = AgentReader;
