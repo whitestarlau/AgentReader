@@ -71,6 +71,7 @@ import kotlin.system.exitProcess
  */
 fun main(args: Array<String>) {
     val dataDir = dataDir()
+    warnIfReadOnly(dataDir)
     if (args.contains("--speak-check")) {
         exitProcess(speakCheck())
     }
@@ -575,13 +576,39 @@ private fun selfCheck(dataDir: Path): Int {
 }
 
 /**
+ * Says why saving will fail, instead of leaving the user with an error banner later.
+ *
+ * The app still starts: reading a library never needs write access, and refusing to open a book
+ * because progress cannot be saved would be worse than the failure it prevents.
+ */
+private fun warnIfReadOnly(dataDir: Path) {
+    val probe = dataDir.resolve(".write-probe")
+    val writable = runCatching {
+        java.nio.file.Files.createDirectories(dataDir)
+        java.nio.file.Files.write(probe, ByteArray(0))
+        java.nio.file.Files.deleteIfExists(probe)
+        true
+    }.getOrDefault(false)
+    if (!writable) {
+        System.err.println(
+            "\n[AgentReader] 书库目录不可写：$dataDir\n" +
+                "  书能打开、能读，但进度/标注/设置保存会失败。\n" +
+                "  指定一个可写目录即可：AGENTREADER_DATA_DIR=/path/to/data 再启动；\n" +
+                "  或者直接跑 ./run.sh（它会自动挑一个可写目录）。\n",
+        )
+    }
+}
+
+/**
  * `{userData}` — the same directory the Electron build uses, so the shelf is shared:
  * macOS `~/Library/Application Support/AgentReader`, Windows `%APPDATA%\AgentReader`,
  * Linux `~/.config/AgentReader`. `AGENTREADER_DATA_DIR` overrides it for tests.
  */
 fun dataDir(): Path {
     System.getenv("AGENTREADER_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { return Paths.get(it) }
-    val home = System.getProperty("user.home") ?: "."
+    // `HOME` before `user.home`: the dev harness sets AGENTREADER_DEV_HOME (which becomes
+    // -Duser.home) only to redirect Skiko's cache, and the library must not move with it.
+    val home = System.getenv("HOME") ?: System.getProperty("user.home") ?: "."
     val os = System.getProperty("os.name").orEmpty().lowercase()
     return when {
         os.contains("mac") -> Paths.get(home, "Library", "Application Support", "AgentReader")

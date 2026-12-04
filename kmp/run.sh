@@ -38,7 +38,10 @@ mkdir -p "$AGENTREADER_DEV_HOME"
 # 如果那个目录不可写（受限机器上很常见），就复制一份到 kmp/.run-data 里跑，并在启动时说明。
 if [ -z "${AGENTREADER_DATA_DIR:-}" ]; then
   REAL_DATA="$HOME/Library/Application Support/AgentReader"
-  if mkdir -p "$REAL_DATA" 2>/dev/null && [ -w "$REAL_DATA" ]; then
+  # 真写一次再删：`-w` 只看 POSIX 权限，沙盒/HIPS 会在这之后才拒绝写入。
+  mkdir -p "$REAL_DATA" 2>/dev/null || true
+  if ( : > "$REAL_DATA/.write-probe" ) 2>/dev/null; then
+    rm -f "$REAL_DATA/.write-probe" 2>/dev/null || true
     AGENTREADER_DATA_DIR="$REAL_DATA"
   else
     AGENTREADER_DATA_DIR="$PWD/.run-data"

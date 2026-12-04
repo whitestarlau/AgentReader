@@ -52,7 +52,9 @@ class Library(
     }
 
     init {
-        fs.createDirectories(root)
+        // Best effort: an unwritable location should surface when something is written, not as a
+        // crash on startup (the desktop app opens a book before it ever saves anything).
+        runCatching { fs.createDirectories(root) }
         // A crash between "write the working copy" and "rename it over the target" leaves a
         // *.wip behind; the real files are intact, so sweeping them up is safe and cheap.
         runCatching { fs.cleanStaleTempFiles(root) }

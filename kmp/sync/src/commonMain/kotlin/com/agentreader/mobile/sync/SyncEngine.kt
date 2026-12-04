@@ -113,9 +113,16 @@ class SyncStore(
 
     constructor(root: String) : this(systemFileSystem(), root.toPath())
 
-    init {
-        fs.createDirectories(root)
-        fs.createDirectories(root / "base")
+    /**
+     * Directories are created lazily, not here: a library on a read-only mount (or behind a
+     * sandbox) must not stop the app from opening a book. The first write fails with a normal
+     * sync error instead, which the UI already reports.
+     */
+    private fun ensureDirectories() {
+        runCatching {
+            fs.createDirectories(root)
+            fs.createDirectories(root / "base")
+        }
     }
 
     fun readSettingsBase(): SettingsState? =
@@ -124,6 +131,7 @@ class SyncStore(
         }
 
     fun writeSettingsBase(state: SettingsState) {
+        ensureDirectories()
         write(root / "base" / "settings.json", json.encodeToJsonElement(SettingsState.serializer(), state))
     }
 
