@@ -605,6 +605,8 @@ private fun ReaderScreen(
                     onResume = { ttsController.start() },
                     onStop = { ttsController.stop() },
                     onRestart = { ttsController.restart() },
+                    onPreviousSentence = { ttsController.previousSentence() },
+                    onNextSentence = { ttsController.nextSentence() },
                 )
             }
             Box(Modifier.fillMaxSize()) {

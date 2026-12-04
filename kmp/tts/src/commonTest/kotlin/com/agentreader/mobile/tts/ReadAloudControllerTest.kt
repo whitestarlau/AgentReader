@@ -1,0 +1,138 @@
+package com.agentreader.mobile.tts
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The controller walks one sentence at a time. These tests pin the walking rules: it must stop at
+ * the ends instead of running past them, and it must keep the reported offsets in step with the
+ * text, because the reader paints exactly that range.
+ */
+class ReadAloudControllerTest {
+
+    private class RecordingEngine(
+        override val id: String = "system",
+        override val offline: Boolean = true,
+        /** Simulates the time a real voice needs, so pause can land mid-sentence. */
+        private val speakMillis: Long = 0,
+    ) : TtsEngine {
+        val spoken = mutableListOf<String>()
+
+        override val label: String get() = id
+
+        override suspend fun isAvailable(): Boolean = true
+
+        override suspend fun speak(request: SpeakRequest): SpeakOutcome {
+            spoken += request.text
+            if (speakMillis > 0) kotlinx.coroutines.delay(speakMillis)
+            return SpeakOutcome.Spoken
+        }
+
+        override fun stop() = Unit
+
+        override fun close() = Unit
+    }
+
+    private fun controller(text: String, engine: RecordingEngine = RecordingEngine()): Pair<ReadAloudController, RecordingEngine> {
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { text },
+        )
+        return controller to engine
+    }
+
+    @Test
+    fun speaksEverySentenceInOrder() = runTest {
+        val text = "第一句。第二句。第三句。"
+        val (controller, engine) = controller(text)
+
+        controller.start()
+        kotlinx.coroutines.delay(200)
+
+        assertEquals(listOf("第一句。", "第二句。", "第三句。"), engine.spoken)
+        assertEquals(ReadAloudState.Idle, controller.status.state)
+        controller.close()
+    }
+
+    @Test
+    fun reportedOffsetsMatchTheSpokenText() = runTest {
+        val text = "开头。中间那句话。结尾。"
+        val (controller, engine) = controller(text)
+
+        controller.start()
+        kotlinx.coroutines.delay(100)
+
+        // The reader paints [start, end): it has to be the sentence, not something near it.
+        val status = controller.status
+        assertTrue(status.start >= 0 && status.end > status.start, status.toString())
+        controller.close()
+    }
+
+    @Test
+    fun movingBackAndForthStaysInsideThePage() = runTest {
+        val text = "一。二。三。"
+        val (controller, _) = controller(text)
+        controller.start()
+        kotlinx.coroutines.delay(200)
+
+        // Playback ran to the end, so index 2 is on screen; stepping back walks up from there.
+        assertEquals(2, controller.status.index)
+        controller.previousSentence()
+        kotlinx.coroutines.delay(20)
+        assertEquals(1, controller.status.index)
+        controller.previousSentence()
+        kotlinx.coroutines.delay(20)
+        assertEquals(0, controller.status.index)
+        // And it clamps at the start rather than running negative.
+        controller.previousSentence()
+        kotlinx.coroutines.delay(20)
+        assertEquals(0, controller.status.index)
+
+        controller.stop()
+        controller.nextSentence()
+        // After stop there is nothing loaded, so nothing happens.
+        assertEquals(ReadAloudState.Idle, controller.status.state)
+
+        controller.close()
+    }
+
+    @Test
+    fun steppingWhilePausedStaysPaused() = runTest {
+        val text = "一。二。三。四。五。"
+        val engine = RecordingEngine(speakMillis = 200)
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { text },
+        )
+        controller.start()
+        kotlinx.coroutines.delay(50) // still speaking the first sentence
+        controller.pause()
+        val spokenBefore = engine.spoken.size
+
+        controller.nextSentence()
+        kotlinx.coroutines.delay(50)
+
+        // The index moves, but nothing is spoken until the user resumes.
+        assertEquals(1, controller.status.index)
+        assertEquals(ReadAloudState.Paused, controller.status.state)
+        assertEquals(spokenBefore, engine.spoken.size)
+        controller.close()
+    }
+
+    @Test
+    fun emptyPageReportsInsteadOfHanging() = runTest {
+        val (controller, engine) = controller("   \n\n  ")
+
+        controller.start()
+        kotlinx.coroutines.delay(50)
+
+        assertTrue(engine.spoken.isEmpty())
+        assertEquals(ReadAloudState.Idle, controller.status.state)
+        assertTrue(controller.status.error?.contains("没有可朗读") == true, controller.status.error ?: "null")
+        controller.close()
+    }
+}

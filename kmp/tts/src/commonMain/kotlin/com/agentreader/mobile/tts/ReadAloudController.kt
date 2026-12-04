@@ -109,6 +109,43 @@ class ReadAloudController(
         start()
     }
 
+    /**
+     * Skips to the next sentence (or back one) and keeps speaking.
+     *
+     * Walking sentences rather than seconds is what makes a reader usable while washing dishes:
+     * "I missed that, back one" is one tap, and it always lands on a sentence boundary.
+     */
+    // Relative to what the user sees, not to the internal cursor: once playback ran off the end of
+    // the page the cursor is past the last sentence, and "上一句" must land on that last sentence.
+    fun nextSentence() = moveTo(status.index + 1)
+
+    fun previousSentence() = moveTo(status.index - 1)
+
+    private fun moveTo(target: Int) {
+        if (segments.isEmpty()) return
+        val bounded = target.coerceIn(0, segments.lastIndex)
+        val wasSpeaking = status.state == ReadAloudState.Speaking
+        job?.cancel()
+        job = null
+        chain.stop()
+        cursor = bounded
+        val segment = segments[bounded]
+        status = status.copy(
+            text = segment.text,
+            index = bounded,
+            total = segments.size,
+            start = segment.start,
+            end = segment.end,
+            error = null,
+        )
+        // Stepping while playing keeps playing; stepping while paused stays paused, like every
+        // audiobook player — otherwise "let me hear that again" would race the voice.
+        if (wasSpeaking) {
+            status = status.copy(state = ReadAloudState.Speaking)
+            runLoop()
+        }
+    }
+
     private fun runLoop() {
         job?.cancel()
         job = scope.launch {

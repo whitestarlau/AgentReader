@@ -30,6 +30,8 @@ fun ReadAloudBar(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onRestart: () -> Unit,
+    onPreviousSentence: (() -> Unit)? = null,
+    onNextSentence: (() -> Unit)? = null,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -49,10 +51,16 @@ fun ReadAloudBar(
                 if (status.error != null) {
                     TextButton(onClick = onStop) { Text("关闭") }
                 } else {
+                    if (onPreviousSentence != null) {
+                        TextButton(onClick = onPreviousSentence) { Text("上一句") }
+                    }
                     if (status.state == ReadAloudState.Paused) {
                         TextButton(onClick = onResume) { Text("继续") }
                     } else {
                         TextButton(onClick = onPause) { Text("暂停") }
+                    }
+                    if (onNextSentence != null) {
+                        TextButton(onClick = onNextSentence) { Text("下一句") }
                     }
                     TextButton(onClick = onRestart) { Text("重头") }
                     TextButton(onClick = onStop) { Text("停止") }
