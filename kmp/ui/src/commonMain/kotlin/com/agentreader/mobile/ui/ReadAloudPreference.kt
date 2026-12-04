@@ -12,6 +12,26 @@ object ReadAloudPreference {
 
     private const val RATE_KEY = "ttsRate"
     private const val MODE_KEY = "ttsEngineMode"
+    private const val BASE_URL_KEY = "ttsBaseUrl"
+    private const val MODEL_KEY = "ttsModel"
+    private const val VOICE_KEY = "ttsVoice"
+
+    /** Voices every OpenAI-compatible server understands. */
+    val VOICES: List<String> = listOf("alloy", "echo", "fable", "onyx", "nova", "shimmer")
+
+    fun baseUrl(settings: SettingsFile): String = settings.readValues()[BASE_URL_KEY].orEmpty()
+    fun model(settings: SettingsFile): String =
+        settings.readValues()[MODEL_KEY].orEmpty().ifEmpty { "tts-1" }
+    fun voice(settings: SettingsFile): String =
+        settings.readValues()[VOICE_KEY].orEmpty().ifEmpty { "alloy" }
+
+    fun writeOnline(settings: SettingsFile, baseUrl: String, model: String, voice: String) {
+        val values = settings.readValues().toMutableMap()
+        values[BASE_URL_KEY] = baseUrl.trim()
+        values[MODEL_KEY] = model.trim().ifEmpty { "tts-1" }
+        values[VOICE_KEY] = voice.trim().ifEmpty { "alloy" }
+        settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
+    }
 
     /** 0.5× … 2.5×, defaulting to normal speed. Out-of-range values are clamped, not rejected. */
     fun rate(settings: SettingsFile): Float =

@@ -50,6 +50,9 @@ fun SyncScreen(
     ai: AiSettingsController,
     readAloudSettings: com.agentreader.mobile.sync.SettingsFile?,
     onBack: () -> Unit,
+    /** Shown for the online voice; null when the host has no secret store wired. */
+    onlineTtsKeyProvider: (() -> String)? = null,
+    onOnlineTtsKeyChange: ((String) -> Unit)? = null,
 ) {
     var tab by remember { mutableStateOf(0) }
 
@@ -81,7 +84,7 @@ fun SyncScreen(
             }
             when (tab) {
                 0 -> AiSettingsTab(ai)
-                2 -> ReadAloudSettingsTab(readAloudSettings)
+                2 -> ReadAloudSettingsTab(readAloudSettings, onlineTtsKeyProvider, onOnlineTtsKeyChange)
                 else -> SyncTab(controller)
             }
         }
@@ -283,7 +286,11 @@ private fun SyncTab(controller: SyncController) {
 
 /** 朗读: speed and engine policy. Both are ordinary settings, so they sync across devices. */
 @Composable
-private fun ReadAloudSettingsTab(settings: com.agentreader.mobile.sync.SettingsFile?) {
+private fun ReadAloudSettingsTab(
+    settings: com.agentreader.mobile.sync.SettingsFile?,
+    onlineTtsKeyProvider: (() -> String)?,
+    onOnlineTtsKeyChange: ((String) -> Unit)?,
+) {
     if (settings == null) {
         Text("这个宿主没有接入设置存储", modifier = Modifier.padding(24.dp))
         return
@@ -331,6 +338,53 @@ private fun ReadAloudSettingsTab(settings: com.agentreader.mobile.sync.SettingsF
                 }
             }
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        Text("在线语音（OpenAI 兼容 /audio/speech）", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "填了地址与 Key 就会在「自动 / 在线优先」里使用；音频按内容缓存，重复读同一页不再请求。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        var baseUrl by remember { mutableStateOf(ReadAloudPreference.baseUrl(settings)) }
+        var model by remember { mutableStateOf(ReadAloudPreference.model(settings)) }
+        var voice by remember { mutableStateOf(ReadAloudPreference.voice(settings)) }
+        var apiKey by remember { mutableStateOf(onlineTtsKeyProvider?.invoke().orEmpty()) }
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text("接口地址（含 /v1）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it },
+            label = { Text("模型（tts-1 / tts-1-hd）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = voice,
+            onValueChange = { voice = it },
+            label = { Text("音色（${ReadAloudPreference.VOICES.joinToString(" / ")}）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            label = { Text("API Key（存系统钥匙串）") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = {
+                ReadAloudPreference.writeOnline(settings, baseUrl, model, voice)
+                onOnlineTtsKeyChange?.invoke(apiKey)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("保存在线语音设置") }
 
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Text("引擎策略", style = MaterialTheme.typography.titleSmall)

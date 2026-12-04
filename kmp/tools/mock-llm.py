@@ -16,6 +16,35 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _speak(self, body: dict):
+        """Answers `/v1/audio/speech` with a real WAV: a short 440 Hz tone scaled by the text length."""
+        import io
+        import struct
+        import wave
+
+        text = str(body.get("input", ""))
+        seconds = min(max(len(text) / 12.0, 0.3), 2.0)
+        rate = int(body.get("speed", 1) or 1)
+        sample_rate = 22050
+        frames = int(sample_rate * seconds / max(rate, 1))
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(sample_rate)
+            for index in range(frames):
+                # A quiet sine: enough to prove playback happened, not enough to be annoying.
+                value = int(8000 * __import__("math").sin(2 * 3.1415926 * 440 * index / sample_rate))
+                wav.writeframes(struct.pack("<h", value))
+        data = buffer.getvalue()
+        print("TTS speak voice=%s chars=%d bytes=%d" % (body.get("voice"), len(text), len(data)), flush=True)
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _send_event(self, payload: str):
         data = f"data: {payload}\n\n".encode()
         self.wfile.write(data)
@@ -23,7 +52,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
+        raw = self.rfile.read(length) or b"{}"
+        if "audio/speech" in self.path:
+            self._speak(json.loads(raw))
+            return
+        body = json.loads(raw)
         messages = body.get("messages", [])
         has_tool_result = bool(messages) and messages[-1].get("role") == "tool"
         system = " ".join(m.get("content", "") for m in messages if m.get("role") == "system")

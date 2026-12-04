@@ -23,11 +23,21 @@ class ReadAloudHost(context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val engine = AndroidSystemTtsEngine(context)
+    private val deviceVoice = AndroidSystemTtsEngine(context)
+
+    /** Online speech, configured from settings; the cache keeps re-reads free. */
+    private val onlineVoice = com.agentreader.mobile.tts.createOpenAiTtsEngine(
+        config = { configProvider() },
+        cacheDirectory = java.io.File(context.filesDir, "tts-cache").absolutePath,
+    )
+
+    private var configProvider: () -> com.agentreader.mobile.tts.OpenAiTtsConfig = {
+        com.agentreader.mobile.tts.OpenAiTtsConfig(baseUrl = "", apiKey = "")
+    }
 
     val controller = ReadAloudController(
         scope = scope,
-        chain = TtsChain(listOf(engine), TtsEngineMode.Auto),
+        chain = TtsChain(listOf(deviceVoice, onlineVoice), TtsEngineMode.Auto),
         textProvider = { "" },
     )
 
@@ -52,6 +62,14 @@ class ReadAloudHost(context: Context) {
     fun applyPreferences(rate: Float, engineMode: TtsEngineMode) {
         controller.rate = rate
         controller.updateEngineMode(engineMode)
+    }
+
+    /**
+     * Points the online engine at whatever the settings now say. Called on every read start, so a
+     * newly entered endpoint or key takes effect without restarting.
+     */
+    fun applyOnlineConfig(config: () -> com.agentreader.mobile.tts.OpenAiTtsConfig) {
+        configProvider = config
     }
 
     fun isSpeaking(): Boolean = controller.status.state != ReadAloudState.Idle

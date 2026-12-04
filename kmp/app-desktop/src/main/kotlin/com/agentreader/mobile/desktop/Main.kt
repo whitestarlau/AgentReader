@@ -291,6 +291,27 @@ fun main(args: Array<String>) {
                     ReaderLayoutPreference.write(settingsFile, mode)
                 },
                 ttsEngineFactory = { CommandLineTtsEngine() },
+                ttsExtraEngines = {
+                    listOf(
+                        com.agentreader.mobile.tts.createOpenAiTtsEngine(
+                            config = {
+                                com.agentreader.mobile.tts.OpenAiTtsConfig(
+                                    baseUrl = com.agentreader.mobile.ui.ReadAloudPreference.baseUrl(settingsFile),
+                                    apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY).orEmpty(),
+                                    model = com.agentreader.mobile.ui.ReadAloudPreference.model(settingsFile),
+                                    voice = com.agentreader.mobile.ui.ReadAloudPreference.voice(settingsFile),
+                                )
+                            },
+                            cacheDirectory = dataDir.resolve("tts-cache").toString(),
+                        ),
+                    )
+                },
+                onlineTtsKeyProvider = {
+                    secrets.get(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY).orEmpty()
+                },
+                onOnlineTtsKeyChange = { key ->
+                    secrets.put(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY, key)
+                },
                 ttsSettings = settingsFile,
                 appearanceSettings = settingsFile,
                 onPickFile = importFile,

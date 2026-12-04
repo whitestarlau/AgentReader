@@ -722,3 +722,4 @@ M0 ── M1 ── M2
 | 2026-12-04 | **书架搜索与排序**：顶栏搜索（按显示标题 + 原始文件名双匹配、空态提示）与四档排序（最近阅读/书名/导入时间/文件大小，`shelfSort` 落盘并同步）；「最近阅读」改为 `max(阅读时间, 导入时间)`，刚导入的书不会沉底。纯函数 `ShelfList` + 8 项单测，合计 150 项。 |
 | 2026-12-04 | **字体选择与目录定位**：接入 `EpubSettings.fontFamily`（原书/衬线/无衬线/等宽，`readerFontFamily` 落盘）；目录改用 `currentOutlineIndex` 计算「所在小节」，打开时滚到该处并用主色标出。模拟器实测字体切换与目录高亮。单测 +5，合计 155 项。 |
 | 2026-12-04 | **桌面打包打通**：下载 Temurin JDK 21 到工作区（gitignore），构建通过 `-PjdkHome` 指定打包 JDK；`createDistributable` 产出 138 MB `AgentReader.app`（自带 JRE、ad-hoc 签名、`com.agentreader.app`），在**打包产物内部**跑 `--self-check` 与 `--render` 均通过；新增 `zipApp` 任务产出 73 MB 可分发 zip（解压后签名保留、可运行）。`packageDmg` 因 `hdiutil` 在本环境被拒而无法执行，可在正常登录终端跑同一条命令。macOS bundle 版本必须 ≥1，桌面包改用 1.0.0 并在「关于」里说明与产品线 0.4 的关系。 |
+| 2026-12-04 | **在线朗读 + 音频缓存**：`OpenAiTtsEngine`（`/audio/speech`，WAV 以避开 mp3 解码依赖）、`AudioCache`（内容寻址 + 256 MB LRU）、三端播放（MediaPlayer / AVAudioPlayer / javax.sound）；三端把系统语音与在线语音放进同一条 chain，Key 存钥匙串。模拟器用假服务端验证逐句合成、播放与缓存命中。单测 +10，合计 169 项。 |

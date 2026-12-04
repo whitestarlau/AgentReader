@@ -521,6 +521,27 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 下一步（发版前）：Windows 用 `packageMsi`（需要 WiX 3.x 在 PATH）、macOS 用正常终端跑 `packageDmg`、
 再按 D5 补签名与公证。
 
+### 在线朗读引擎 + 音频缓存（2026-12-04）
+
+| 部分 | 做法 |
+| --- | --- |
+| 引擎 | `OpenAiTtsEngine`：`POST {baseUrl}/audio/speech`，一句一请求（首字延迟低），`response_format=wav` |
+| 为什么是 WAV | 三端都能不装解码器直接放：Android `MediaPlayer`、iOS `AVAudioPlayer`、JVM `javax.sound.sampled`；不引入 mp3spi（LGPL）|
+| 缓存 | `AudioCache`：内容寻址 `sha256(engine‖endpoint‖voice‖rate‖pitch‖format‖text)`，`{cache}/{前两位}/{hash}.wav`，按总大小 LRU 淘汰（默认 256 MB，约 40 小时语音）|
+| 接线 | 三端都把「系统语音 + 在线语音」放进同一条 `TtsChain`；`auto` 先在线、失败回落本机；地址/模型/音色存 `settings.json`，Key 存钥匙串 |
+| 设置 | 朗读 Tab 新增「在线语音」四个字段（地址 / 模型 / 音色 / Key）与保存按钮 |
+
+实测（模拟器 + `tools/mock-llm.py` 新增的 `/v1/audio/speech`，返回真实 440 Hz WAV）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 设置页填 `http://10.0.2.2:8081/v1` + `sk-mock` 保存 | ✅ 地址/模型/音色进 `settings.json`，Key 进 `files/secrets.bin`（密文） |
+| 点「朗读这一页」 | ✅ 假服务端日志 `TTS speak voice=alloy chars=13 bytes=47818` 逐句打印；应用端正常播完并继续下一句 |
+| 缓存 | ✅ `files/tts-cache/{xx}/{hash}.wav` 22 个文件 1.8 MB；同一句重复朗读不再发请求（23 次请求 / 22 个文件） |
+
+单测：`AudioCacheTest` 5 项（key 稳定性、字节往返、未命中返回 null、LRU 淘汰最旧、清空）、
+`OpenAiTtsEngineTest` 5 项（请求体与鉴权、缓存命中仍会播放、未配置、401 归类、空音频报错）。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

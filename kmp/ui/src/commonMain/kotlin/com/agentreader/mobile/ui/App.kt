@@ -111,10 +111,18 @@ fun AgentReaderApp(
      * hosts without a platform voice want.
      */
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)? = null,
+    /**
+     * Extra engines for hosts that own their own controller-less setup (desktop, iOS): the online
+     * voice is added here so the chain sees both the device voice and the network one.
+     */
+    ttsExtraEngines: (() -> List<com.agentreader.mobile.tts.TtsEngine>)? = null,
     /** Where read-aloud preferences live; null hides the 朗读 settings tab. */
     ttsSettings: com.agentreader.mobile.sync.SettingsFile? = null,
     /** Where the theme and font size live; null hides the 显示 sheet. */
     appearanceSettings: com.agentreader.mobile.sync.SettingsFile? = null,
+    /** Reads/writes the online speech key; the host owns the keystore. */
+    onlineTtsKeyProvider: (() -> String)? = null,
+    onOnlineTtsKeyChange: ((String) -> Unit)? = null,
     /**
      * A read-aloud controller the host owns (it keeps speaking with the screen off). When null the
      * reader builds its own from [ttsEngineFactory].
@@ -154,6 +162,8 @@ fun AgentReaderApp(
                         controller = syncController,
                         ai = aiSettings,
                         readAloudSettings = ttsSettings,
+                        onlineTtsKeyProvider = onlineTtsKeyProvider,
+                        onOnlineTtsKeyChange = onOnlineTtsKeyChange,
                         onBack = {
                             showSync = false
                             // A sync may have added or removed books; the shelf list is a snapshot.
@@ -179,6 +189,7 @@ fun AgentReaderApp(
                         commands = commands,
                         onLayoutChanged = onLayoutChanged,
                         ttsEngineFactory = ttsEngineFactory,
+                        ttsExtraEngines = ttsExtraEngines,
                         ttsSettings = ttsSettings,
                         appearanceSettings = appearanceSettings,
                         externalController = readAloudController,
@@ -447,6 +458,7 @@ private fun ReaderScreen(
     commands: ReaderCommands?,
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)?,
+    ttsExtraEngines: (() -> List<com.agentreader.mobile.tts.TtsEngine>)?,
     ttsSettings: com.agentreader.mobile.sync.SettingsFile?,
     appearanceSettings: com.agentreader.mobile.sync.SettingsFile?,
     externalController: com.agentreader.mobile.tts.ReadAloudController?,
@@ -534,11 +546,11 @@ private fun ReaderScreen(
             ttsSettings?.let {
                 controller.rate = ReadAloudPreference.rate(it)
             }
-        } ?: ttsEngineFactory?.invoke()?.let { engine ->
+        } ?: (ttsEngineFactory?.invoke()?.let { listOf(it) + (ttsExtraEngines?.invoke() ?: emptyList()) })?.let { engines ->
             com.agentreader.mobile.tts.ReadAloudController(
                 scope = scope,
                 chain = com.agentreader.mobile.tts.TtsChain(
-                    engines = listOf(engine),
+                    engines = engines,
                     mode = ttsSettings?.let { ReadAloudPreference.mode(it) }
                         ?: com.agentreader.mobile.tts.TtsEngineMode.Auto,
                 ),

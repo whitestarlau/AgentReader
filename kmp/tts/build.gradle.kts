@@ -25,15 +25,28 @@ kotlin {
         commonMain.dependencies {
             // ReadAloudController exposes observable state the Compose UI reads directly.
             api(compose.runtime)
+            // systemFileSystem() — the cache lives on the same filesystem abstraction as the library.
+            implementation(project(":engine"))
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.okio)
+            implementation(libs.ktor.client.core)
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        jvmMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+        }
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.ktor.client.mock)
             implementation(libs.kotlinx.coroutines.test)
         }
     }

@@ -88,6 +88,14 @@ class MainActivity : ComponentActivity() {
                 rate = com.agentreader.mobile.ui.ReadAloudPreference.rate(settingsFile),
                 engineMode = com.agentreader.mobile.ui.ReadAloudPreference.mode(settingsFile),
             )
+            readAloud.applyOnlineConfig {
+                com.agentreader.mobile.tts.OpenAiTtsConfig(
+                    baseUrl = com.agentreader.mobile.ui.ReadAloudPreference.baseUrl(settingsFile),
+                    apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY).orEmpty(),
+                    model = com.agentreader.mobile.ui.ReadAloudPreference.model(settingsFile),
+                    voice = com.agentreader.mobile.ui.ReadAloudPreference.voice(settingsFile),
+                )
+            }
             val context = LocalContext.current
             val launcher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument(),
@@ -134,6 +142,10 @@ class MainActivity : ComponentActivity() {
                 },
                 ttsSettings = settingsFile,
                 appearanceSettings = settingsFile,
+                onlineTtsKeyProvider = { secrets.get(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY).orEmpty() },
+                onOnlineTtsKeyChange = { key ->
+                    secrets.put(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY, key)
+                },
                 readAloudController = readAloud.controller,
                 onReadAloudActiveChanged = { active ->
                     if (active) {
