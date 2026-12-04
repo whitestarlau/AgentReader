@@ -60,6 +60,7 @@ import com.agentreader.mobile.ai.AiConfig
 import com.agentreader.mobile.ai.WebSearchConfig
 import com.agentreader.mobile.engine.Annotation
 import com.agentreader.mobile.engine.DocMeta
+import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.LoadedDocument
 import com.agentreader.mobile.engine.OutlineEntry
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
@@ -81,7 +82,7 @@ import kotlin.math.min
 
 private val ShellBackground = Color(0xFF1E1E1E)
 
-private enum class ReaderPanel { None, Toc, Search, Annotations }
+private enum class ReaderPanel { None, Toc, Search, Annotations, Display }
 
 /**
  * The whole app: a shelf, and a reader that shows one document. The host only provides
@@ -109,6 +110,8 @@ fun AgentReaderApp(
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)? = null,
     /** Where read-aloud preferences live; null hides the 朗读 settings tab. */
     ttsSettings: com.agentreader.mobile.sync.SettingsFile? = null,
+    /** Where the theme and font size live; null hides the 显示 sheet. */
+    appearanceSettings: com.agentreader.mobile.sync.SettingsFile? = null,
     /**
      * A read-aloud controller the host owns (it keeps speaking with the screen off). When null the
      * reader builds its own from [ttsEngineFactory].
@@ -127,6 +130,16 @@ fun AgentReaderApp(
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             LaunchedEffect(state, syncController) {
                 state.downloader = syncController?.let { controller -> { id -> controller.downloadOriginal(id) } }
+            }
+            // Reflowable books are laid out with the user's font size from the very first open.
+            LaunchedEffect(appearanceSettings) {
+                if (appearanceSettings != null) {
+                    val look = ReaderAppearancePreference.read(appearanceSettings)
+                    state.typography = DocumentEngine.EpubTypography(
+                        fontSize = look.epubFontSize,
+                        textColor = ReaderAppearanceColors.textColor(look.theme),
+                    )
+                }
             }
             var showSync by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize()) {
@@ -161,6 +174,7 @@ fun AgentReaderApp(
                         onLayoutChanged = onLayoutChanged,
                         ttsEngineFactory = ttsEngineFactory,
                         ttsSettings = ttsSettings,
+                        appearanceSettings = appearanceSettings,
                         externalController = readAloudController,
                         onReadAloudActiveChanged = onReadAloudActiveChanged,
                     )
@@ -381,6 +395,7 @@ private fun ReaderScreen(
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)?,
     ttsSettings: com.agentreader.mobile.sync.SettingsFile?,
+    appearanceSettings: com.agentreader.mobile.sync.SettingsFile?,
     externalController: com.agentreader.mobile.tts.ReadAloudController?,
     onReadAloudActiveChanged: ((Boolean) -> Unit)?,
 ) {
@@ -401,6 +416,7 @@ private fun ReaderScreen(
     var quoteForChat by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var layout by remember(doc.meta.id) { mutableStateOf(initialLayout) }
+    var appearance by remember { mutableStateOf(appearanceSettings?.let { ReaderAppearancePreference.read(it) } ?: ReaderAppearance()) }
     val chatController = remember(doc.meta.id) {
         ChatController(
             library = state.engine.library,
@@ -598,6 +614,10 @@ private fun ReaderScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("显示…") },
+                                onClick = { menuOpen = false; panel = ReaderPanel.Display },
+                            )
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("放大") },
@@ -672,8 +692,9 @@ private fun ReaderScreen(
                     doubleTapZoom = 2f,
                 ),
                 colors = KiteDocViewColors(
-                    pageBackground = Color.White,
-                    viewportBackground = Color(0xFF1A1A1A),
+                    pageBackground = Color(ReaderAppearanceColors.pageBackground(appearance.theme)),
+                    viewportBackground = Color(ReaderAppearanceColors.viewportBackground(appearance.theme)),
+                    theme = if (doc.isEpub) appearance.theme.kite else null,
                 ),
                 userScrollEnabled = !rectMode,
                 selectionEnabled = !rectMode,
@@ -748,6 +769,23 @@ private fun ReaderScreen(
                 annotations.remove(annotation)
                 state.engine.library.saveAnnotations(doc.meta.id, annotations.toList())
                 view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
+            },
+            onDismiss = { panel = ReaderPanel.None },
+        )
+
+        ReaderPanel.Display -> DisplaySheet(
+            appearance = appearance,
+            isReflowable = doc.isEpub,
+            onChange = { next ->
+                appearance = next
+                appearanceSettings?.let { ReaderAppearancePreference.write(it, next) }
+                state.typography = DocumentEngine.EpubTypography(
+                    fontSize = next.epubFontSize,
+                    textColor = ReaderAppearanceColors.textColor(next.theme),
+                    backgroundColor = null,
+                )
+                // A reflow change is a new layout: reopen at the saved position.
+                if (doc.isEpub) state.reopen()
             },
             onDismiss = { panel = ReaderPanel.None },
         )

@@ -241,8 +241,23 @@ class DocumentEngine(val library: Library) {
 
     fun delete(id: String) = library.delete(id)
 
+    /**
+     * Typography for reflowable books. `null` keeps KitePDF's defaults (12 pt, as authored).
+     *
+     * PDFs ignore it: their type is part of the page, which is what zoom is for.
+     */
+    data class EpubTypography(
+        val fontSize: Double? = null,
+        val lineHeightScale: Double? = null,
+        val textColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
+        val backgroundColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
+    )
+
     @Throws(DocumentOpenException::class)
-    fun open(id: String, password: String? = null): LoadedDocument {
+    fun open(id: String, password: String? = null): LoadedDocument = open(id, password, null)
+
+    @Throws(DocumentOpenException::class)
+    fun open(id: String, password: String?, typography: EpubTypography?): LoadedDocument {
         val meta = library.meta(id) ?: throw DocumentOpenException("No such document: $id")
         checkFitsInMemory(meta)
         val bytes = library.readBytes(id) ?: throw DocumentOpenException("Missing original for $id")
@@ -255,7 +270,21 @@ class DocumentEngine(val library: Library) {
         } catch (t: Throwable) {
             throw DocumentOpenException("Cannot open ${meta.title}: ${t.message}", t)
         }
-        return LoadedDocument(meta, kite)
+        val formatted = if (kite is EpubDocument && typography != null) {
+            runCatching {
+                kite.withSettings(
+                    kite.settings.copy(
+                        fontSize = typography.fontSize ?: kite.settings.fontSize,
+                        lineHeightScale = typography.lineHeightScale ?: kite.settings.lineHeightScale,
+                        textColor = typography.textColor ?: kite.settings.textColor,
+                        backgroundColor = typography.backgroundColor ?: kite.settings.backgroundColor,
+                    ),
+                )
+            }.getOrDefault(kite)
+        } else {
+            kite
+        }
+        return LoadedDocument(meta, formatted)
     }
 
     /**

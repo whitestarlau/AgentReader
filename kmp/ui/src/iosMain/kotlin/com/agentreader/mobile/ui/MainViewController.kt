@@ -102,6 +102,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         initialLayout = ReaderLayoutPreference.read(settingsFile).toKiteLayout(),
         onLayoutChanged = { mode -> ReaderLayoutPreference.write(settingsFile, mode) },
         ttsSettings = settingsFile,
+        appearanceSettings = settingsFile,
         readAloudController = readAloud.controller,
         onReadAloudActiveChanged = { active -> readAloud.setActive(active) },
         saveFile = { name, _, bytes -> exporter.export(name, bytes) },

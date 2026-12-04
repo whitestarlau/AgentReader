@@ -288,6 +288,7 @@ fun main(args: Array<String>) {
                 },
                 ttsEngineFactory = { CommandLineTtsEngine() },
                 ttsSettings = settingsFile,
+                appearanceSettings = settingsFile,
                 onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
             )

@@ -198,6 +198,37 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### 阅读器：主题与 EPUB 字号（2026-12-04）
+
+桌面版有主题与排版设置，移动端一直只有白底 12pt。查了 KitePDF 源码后发现两个入口都在，只是没接：
+
+| 能力 | 接法 |
+| --- | --- |
+| 页面主题 | `KiteDocViewColors(theme = ReaderTheme.Light/Sepia/Dark)`（内部写到 `state.viewerTheme`，PDF 与 EPUB 都吃） |
+| EPUB 字号 | `EpubSettings.fontSize` + `EpubDocument.withSettings(...)`（重排但不重新解析），`DocumentEngine.open(…, typography)` 在打开时套用 |
+| 设置 | `readerTheme`（白纸/护眼/夜间）与 `readerFontScale`（80–180%，步进 10%）写 `settings.json`，带同步戳 |
+
+交互：⋮ →「显示…」底部面板——三个主题色块 + `A- / 120% / A+ / 默认`。改字号会重新排版并回到原位
+（`ReaderAppState.reopen()`，位置来自 `reading.json`）。PDF 面板里明确写着「字号是页面的一部分，用放大/缩小」。
+
+实测（模拟器，`summer` EPUB）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 打开「显示…」 | ✅ 白纸 / 护眼 / 夜间三色块，字号 100% |
+| 点 A+ 两次 | ✅ 110% → 120%，正文明显变大，仍停在第 2 章 |
+| 点「夜间」 | ✅ 页面变深色、正文变浅色、插图反相，标注高亮仍可见 |
+| 杀进程重开 | ✅ 仍是夜间 + 120%（`settings.json` 里 `readerTheme=dark`、`readerFontScale=1.2`） |
+
+踩到的坑：`Color(0xFFFFFF)` 是**全透明**（64 位 ARGB 里 alpha 在高位），主题色块与页面底色一开始都没画出来。
+颜色常量必须带 alpha（`0xFFFFFFFF`），并加了单测钉住「每个主题的页面色与视口色 alpha 都是 0xFF」。
+
+**另一个坑（工具面）**：`adb install` 在存储不足时会失败，而 `| tail -1` 只看到「Performing Streamed Install」，
+于是「改了代码但界面没变」查了好几轮；现在安装一律看 `Success/Failure` 并核对 `lastUpdateTime`。
+模拟器 /data 只有 775 MB，清掉几个 Google 应用后才有空间。
+
+还没做：护眼/夜间下 PDF 页面的反相（现在是页面色深、栅格内容保持原色）、行距与字体选择。
+
 ### 阅读器：缩放（2026-12-04）
 
 桌面版早就有「适应宽度 / 适应页面 / 自定义缩放」，移动端一直没有 —— 对扫描版 PDF 和小字号排版来说这是硬伤。

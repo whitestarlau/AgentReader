@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                     com.agentreader.mobile.ui.ReaderLayoutPreference.write(settingsFile, mode)
                 },
                 ttsSettings = settingsFile,
+                appearanceSettings = settingsFile,
                 readAloudController = readAloud.controller,
                 onReadAloudActiveChanged = { active ->
                     if (active) {

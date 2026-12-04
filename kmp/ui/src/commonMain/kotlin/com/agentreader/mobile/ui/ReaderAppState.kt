@@ -34,6 +34,12 @@ class ReaderAppState(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * Typography applied to reflowable books on open. The reader sets it from settings, and calls
+     * [reopen] when the user changes it, so a font/theme change lands without restarting the app.
+     */
+    var typography: DocumentEngine.EpubTypography? = null
+
     /** Downloads a cloud-only original before opening; provided by the sync layer. */
     var downloader: (suspend (String) -> Boolean)? = null
 
@@ -105,6 +111,27 @@ class ReaderAppState(
             }
             .onFailure { error = (it as? DocumentOpenException)?.message ?: it.message ?: "打开失败" }
         busy = false
+    }
+
+    /**
+     * Closes and reopens the current book so a typography change takes effect.
+     *
+     * The reading position is already in `reading.json` (the reader saves it when scrolling
+     * stops), so the book comes back at the same place.
+     */
+    fun reopen() {
+        val current = opened ?: return
+        val id = current.meta.id
+        scope.launch {
+            busy = true
+            runCatching { withContext(Dispatchers.Default) { engine.open(id, null, typography) } }
+                .onSuccess { doc ->
+                    current.close()
+                    opened = doc
+                }
+                .onFailure { error = it.message ?: "重新打开失败" }
+            busy = false
+        }
     }
 
     fun backToShelf() {

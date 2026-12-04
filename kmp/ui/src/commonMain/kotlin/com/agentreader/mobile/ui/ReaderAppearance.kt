@@ -1,0 +1,95 @@
+package com.agentreader.mobile.ui
+
+import com.agentreader.mobile.sync.HlcClock
+import com.agentreader.mobile.sync.SettingsFile
+import io.github.yuroyami.kitepdf.core.render.ReaderTheme
+import io.github.yuroyami.kitepdf.core.render.RgbColor
+
+/** How the page is painted. Kept to the three choices the desktop app offers. */
+enum class ReaderAppearanceTheme(val id: String, val label: String) {
+    Light("light", "白纸"),
+    Sepia("sepia", "护眼"),
+    Dark("dark", "夜间"),
+    ;
+
+    val kite: ReaderTheme
+        get() = when (this) {
+            Light -> ReaderTheme.Light
+            Sepia -> ReaderTheme.Sepia
+            Dark -> ReaderTheme.Dark
+        }
+
+    companion object {
+        fun fromId(id: String?): ReaderAppearanceTheme =
+            entries.firstOrNull { it.id == id?.lowercase() } ?: Light
+    }
+}
+
+/**
+ * Reader typography: page theme plus the reflow font size.
+ *
+ * Reflowable books (EPUB) get a real font size, because `EpubSettings.fontSize` re-lays out the
+ * text; fixed-layout PDFs ignore it (their text size is part of the page) and rely on zoom instead.
+ */
+data class ReaderAppearance(
+    val theme: ReaderAppearanceTheme = ReaderAppearanceTheme.Light,
+    /** 90 % … 180 %; only reflowable books change size with it. */
+    val fontScale: Float = 1f,
+) {
+    /** Point size handed to KitePDF; 12 pt is the library's own default. */
+    val epubFontSize: Double get() = 12.0 * fontScale.coerceIn(0.75f, 2.0f)
+
+    val isDark: Boolean get() = theme == ReaderAppearanceTheme.Dark
+}
+
+/**
+ * The three page colours each theme paints with (page, behind the page, text), shared by the
+ * Compose viewer and the EPUB reflow so a page never ends up half dark.
+ */
+object ReaderAppearanceColors {
+    // Alpha is mandatory: `Color(0xFFFFFF)` is fully transparent, not white.
+    fun pageBackground(theme: ReaderAppearanceTheme): Long = when (theme) {
+        ReaderAppearanceTheme.Light -> 0xFFFFFFFF
+        ReaderAppearanceTheme.Sepia -> 0xFFF4ECD8
+        ReaderAppearanceTheme.Dark -> 0xFF111111
+    }
+
+    fun viewportBackground(theme: ReaderAppearanceTheme): Long = when (theme) {
+        ReaderAppearanceTheme.Light -> 0xFF1A1A1A
+        ReaderAppearanceTheme.Sepia -> 0xFF2A2620
+        ReaderAppearanceTheme.Dark -> 0xFF000000
+    }
+
+    /** Only used for reflow, where KitePDF can recolour the text itself. */
+    fun textColor(theme: ReaderAppearanceTheme): RgbColor? = when (theme) {
+        ReaderAppearanceTheme.Light -> null // as authored
+        ReaderAppearanceTheme.Sepia -> RgbColor(0.30, 0.26, 0.20)
+        ReaderAppearanceTheme.Dark -> RgbColor(0.83, 0.84, 0.86)
+    }
+}
+
+/** Stores the appearance in `settings.json`, stamped like every other setting. */
+object ReaderAppearancePreference {
+
+    private const val THEME_KEY = "readerTheme"
+    private const val FONT_SCALE_KEY = "readerFontScale"
+
+    const val MIN_SCALE: Float = 0.8f
+    const val MAX_SCALE: Float = 1.8f
+    const val STEP: Float = 0.1f
+
+    fun read(settings: SettingsFile): ReaderAppearance {
+        val values = settings.readValues()
+        return ReaderAppearance(
+            theme = ReaderAppearanceTheme.fromId(values[THEME_KEY]),
+            fontScale = values[FONT_SCALE_KEY]?.toFloatOrNull()?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f,
+        )
+    }
+
+    fun write(settings: SettingsFile, appearance: ReaderAppearance) {
+        val values = settings.readValues().toMutableMap()
+        values[THEME_KEY] = appearance.theme.id
+        values[FONT_SCALE_KEY] = (kotlin.math.round(appearance.fontScale.coerceIn(MIN_SCALE, MAX_SCALE) * 100) / 100).toString()
+        settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
+    }
+}

@@ -1,17 +1,24 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.tts.ReadAloudState
@@ -78,6 +85,87 @@ fun ReadAloudBar(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 显示: page theme and reflow font size.
+ *
+ * Theme applies to every document (the page is painted in the theme's colours); the font size only
+ * moves reflowable books, because a PDF's type size is part of the page — zoom is the equivalent
+ * there, and the sheet says so instead of offering a control that would do nothing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DisplaySheet(
+    appearance: ReaderAppearance,
+    isReflowable: Boolean,
+    onChange: (ReaderAppearance) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("页面", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (theme in ReaderAppearanceTheme.entries) {
+                    val selected = appearance.theme == theme
+                    Surface(
+                        color = Color(ReaderAppearanceColors.pageBackground(theme)),
+                        contentColor = if (theme == ReaderAppearanceTheme.Dark) Color(0xFFD6D6D6) else Color(0xFF202020),
+                        shape = MaterialTheme.shapes.small,
+                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier.clickable { onChange(appearance.copy(theme = theme)) },
+                    ) {
+                        Text(
+                            theme.label,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text("字号", style = MaterialTheme.typography.titleSmall)
+            if (isReflowable) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            val next = (appearance.fontScale - ReaderAppearancePreference.STEP)
+                                .coerceAtLeast(ReaderAppearancePreference.MIN_SCALE)
+                            onChange(appearance.copy(fontScale = next))
+                        },
+                    ) { Text("A-") }
+                    Text("${(appearance.fontScale * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+                    TextButton(
+                        onClick = {
+                            val next = (appearance.fontScale + ReaderAppearancePreference.STEP)
+                                .coerceAtMost(ReaderAppearancePreference.MAX_SCALE)
+                            onChange(appearance.copy(fontScale = next))
+                        },
+                    ) { Text("A+") }
+                    TextButton(onClick = { onChange(appearance.copy(fontScale = 1f)) }) { Text("默认") }
+                }
+                Text(
+                    "字号改变会重新排版，并回到原来的位置。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                Text(
+                    "PDF 的字号是页面的一部分，改不了；用 ⋮ 里的「放大 / 缩小」缩放页面。",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
