@@ -198,6 +198,32 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### M4 续：后台播放与锁屏控制（2026-12-04）
+
+朗读必须能锁屏继续、能从耳机线控，这是「能不能用」的分界线。
+
+| 部分 | 做法 |
+| --- | --- |
+| 归属 | `ReadAloudHost` 挂在 `AgentReaderApplication` 上（应用级 scope），朗读不再随 Activity 生死；阅读页把自己的取文/翻页函数挂上去，离开时摘掉并停止 |
+| 前台服务 | `ReadAloudService`（`foregroundServiceType="mediaPlayback"`）持通知，通知里是上一句 / 暂停 / 下一句 / 停止；状态一变就更新通知与 `MediaSessionCompat` 的 metadata + playbackState |
+| 锁屏与线控 | `MediaSessionCompat` 的 `onPlay/onPause/onStop/onSkipToNext/onSkipToPrevious` 直接驱动 host 的控制器，所以耳机按键、蓝牙、锁屏都是同一条路径 |
+| 通知按钮 | 走 `BroadcastReceiver` 而不是 service intent：服务可能被系统重建，广播总能找到持有控制器的 host |
+| 权限 | `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`（API 33+ 在开始朗读时请求） |
+
+实测（Android 模拟器，API 32）：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 开始朗读后按 Home | ✅ 通知出现：「为了把《巴…」/「朗读 2/63」+ ⏮ ⏸ ⏭ + Phone speaker，服务 `ReadAloudService` 在前台 |
+| 后台等待 | ✅ 通知里的进度继续走（48/63、62/63），说明进程没被冻结、朗读没有中断 |
+| 下拉通知点暂停 | ✅ 图标变 ▶，文字停在「朗读 62/63」 |
+| 点播放再回到应用 | ✅ 已翻到第 4 页、朗读条「朗读中 2/9」并与当前句高亮一致 —— 后台期间自动翻页也在工作 |
+| 应用内点「停止」 | ✅ 服务退出（dumpsys 无 ServiceRecord），通知消失 |
+
+顺带修的一个真问题：`TtsChain.mode` 原本是构造参数，用户在设置里改引擎策略后要重启应用才生效；改成可变后，下一句就按新策略走（新增单测：仅在线→失败，切到仅本地后同一链立刻出声）。
+
+限制：iOS 侧还没接音频会话与 `MPNowPlayingInfoCenter`；桌面没有系统级媒体控制，暂时只有托盘/窗口。
+
 ### M4 续：上/下一句（2026-12-04）
 
 朗读条增加「上一句 / 下一句」，按句子步进而不是按秒 —— 「刚才那句没听清」是一下的事，

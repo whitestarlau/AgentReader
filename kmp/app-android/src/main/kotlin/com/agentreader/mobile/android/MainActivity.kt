@@ -77,6 +77,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state = rememberReaderAppState(engine)
+            // Read-aloud belongs to the application, not to this screen: it keeps speaking with the
+            // screen off, and the foreground service keeps the process alive to do it.
+            val readAloud = remember { (application as AgentReaderApplication).readAloud }
+            readAloud.applyPreferences(
+                rate = com.agentreader.mobile.ui.ReadAloudPreference.rate(settingsFile),
+                engineMode = com.agentreader.mobile.ui.ReadAloudPreference.mode(settingsFile),
+            )
             val context = LocalContext.current
             val launcher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument(),
@@ -121,8 +128,16 @@ class MainActivity : ComponentActivity() {
                 onLayoutChanged = { mode ->
                     com.agentreader.mobile.ui.ReaderLayoutPreference.write(settingsFile, mode)
                 },
-                ttsEngineFactory = { com.agentreader.mobile.tts.AndroidSystemTtsEngine(this) },
                 ttsSettings = settingsFile,
+                readAloudController = readAloud.controller,
+                onReadAloudActiveChanged = { active ->
+                    if (active) {
+                        ensureNotificationPermission()
+                        ReadAloudService.start(this)
+                    } else {
+                        ReadAloudService.stop(this)
+                    }
+                },
             )
         }
     }
@@ -130,6 +145,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         incomingDocument(intent)?.let { incoming = it }
+    }
+
+    /** API 33+ needs an explicit grant before a foreground service may show its notification. */
+    private fun ensureNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 }
 

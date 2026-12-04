@@ -71,7 +71,8 @@ fun emptyChainMessage(mode: TtsEngineMode): String = when (mode) {
  */
 class TtsChain(
     private val engines: List<TtsEngine>,
-    private val mode: TtsEngineMode = TtsEngineMode.Auto,
+    /** Settable: the user can change the policy in settings while a page is being read. */
+    var mode: TtsEngineMode = TtsEngineMode.Auto,
     private val pinned: String? = null,
 ) {
     /** The engine that most recently spoke successfully (for `auto`). */

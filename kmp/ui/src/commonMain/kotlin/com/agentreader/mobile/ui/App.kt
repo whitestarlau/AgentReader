@@ -108,6 +108,13 @@ fun AgentReaderApp(
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)? = null,
     /** Where read-aloud preferences live; null hides the 朗读 settings tab. */
     ttsSettings: com.agentreader.mobile.sync.SettingsFile? = null,
+    /**
+     * A read-aloud controller the host owns (it keeps speaking with the screen off). When null the
+     * reader builds its own from [ttsEngineFactory].
+     */
+    readAloudController: com.agentreader.mobile.tts.ReadAloudController? = null,
+    /** Called when the reader starts/stops speaking, so the host can start/stop its service. */
+    onReadAloudActiveChanged: ((Boolean) -> Unit)? = null,
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -153,6 +160,8 @@ fun AgentReaderApp(
                         onLayoutChanged = onLayoutChanged,
                         ttsEngineFactory = ttsEngineFactory,
                         ttsSettings = ttsSettings,
+                        externalController = readAloudController,
+                        onReadAloudActiveChanged = onReadAloudActiveChanged,
                     )
                 }
                 if (state.busy) {
@@ -371,6 +380,8 @@ private fun ReaderScreen(
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)?,
     ttsSettings: com.agentreader.mobile.sync.SettingsFile?,
+    externalController: com.agentreader.mobile.tts.ReadAloudController?,
+    onReadAloudActiveChanged: ((Boolean) -> Unit)?,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
@@ -440,8 +451,20 @@ private fun ReaderScreen(
     }
 
     // Read-aloud: one engine, sentence-by-sentence, following the page as it advances.
-    val ttsController = remember(doc.meta.id) {
-        ttsEngineFactory?.invoke()?.let { engine ->
+    val ttsController = remember(doc.meta.id, externalController) {
+        externalController?.also { controller ->
+            // The host's controller outlives this screen, so it is re-pointed at the open book.
+            controller.textProvider = { doc.text(view.currentLocation) }
+            controller.onRequestNextPage = {
+                val before = view.currentPage
+                stepPages(view, 1)
+                delay(700)
+                view.currentPage != before
+            }
+            ttsSettings?.let {
+                controller.rate = ReadAloudPreference.rate(it)
+            }
+        } ?: ttsEngineFactory?.invoke()?.let { engine ->
             com.agentreader.mobile.tts.ReadAloudController(
                 scope = scope,
                 chain = com.agentreader.mobile.tts.TtsChain(
@@ -461,7 +484,16 @@ private fun ReaderScreen(
         }
     }
     DisposableEffect(ttsController) {
-        onDispose { ttsController?.close() }
+        onDispose {
+            // Only the controller we created ourselves may be closed here; the host's outlives us.
+            if (externalController == null) ttsController?.close() else ttsController?.stop()
+        }
+    }
+
+    LaunchedEffect(ttsController) {
+        ttsController?.onStatusChanged = { status ->
+            onReadAloudActiveChanged?.invoke(status.state != com.agentreader.mobile.tts.ReadAloudState.Idle)
+        }
     }
 
     // Saved annotations plus the sentence being spoken: rebuilt whenever either changes.

@@ -41,13 +41,34 @@ class ReadAloudController(
     private val scope: CoroutineScope,
     private val chain: TtsChain,
     /** Pulls the text for the current position; called when a page/chapter starts. */
-    private val textProvider: () -> String,
+    textProvider: () -> String,
     /** Called when the current page's sentences run out (turn the page and continue). */
-    private val onRequestNextPage: (suspend () -> Boolean)? = null,
+    onRequestNextPage: (suspend () -> Boolean)? = null,
     var rate: Float = 1f,
 ) {
+    /**
+     * Both of these are reassigned by the reader whenever it opens a document: the controller
+     * outlives the composition (a foreground service keeps it speaking with the screen off), so it
+     * cannot take them once at construction.
+     */
+    var textProvider: () -> String = textProvider
+
+    var onRequestNextPage: (suspend () -> Boolean)? = onRequestNextPage
+
+    /** Called on every status change; the notification and the MediaSession listen here. */
+    var onStatusChanged: ((ReadAloudStatus) -> Unit)? = null
+
+    /** Engine policy changes take effect on the next sentence, without restarting playback. */
+    fun updateEngineMode(mode: TtsEngineMode) {
+        chain.mode = mode
+    }
     var status by mutableStateOf(ReadAloudStatus())
         private set
+
+    private fun update(next: ReadAloudStatus) {
+        status = next
+        onStatusChanged?.invoke(next)
+    }
 
     private var job: Job? = null
     private val lock = Mutex()
@@ -62,7 +83,7 @@ class ReadAloudController(
             ReadAloudState.Speaking -> return
             ReadAloudState.Paused -> {
                 // Resume continues with the sentence we stopped at, not the one after it.
-                status = status.copy(state = ReadAloudState.Speaking, error = null)
+                update(status.copy(state = ReadAloudState.Speaking, error = null))
                 runLoop()
             }
 
@@ -70,17 +91,17 @@ class ReadAloudController(
                 segments = splitSentences(textProvider())
                 cursor = 0
                 if (segments.isEmpty()) {
-                    status = ReadAloudStatus(error = "这一页没有可朗读的文字")
+                    update(ReadAloudStatus(error = "这一页没有可朗读的文字"))
                     return
                 }
-                status = ReadAloudStatus(
+                update(ReadAloudStatus(
                     state = ReadAloudState.Speaking,
                     text = segments.first().text,
                     index = 0,
                     total = segments.size,
                     start = segments.first().start,
                     end = segments.first().end,
-                )
+                ))
                 runLoop()
             }
         }
@@ -91,7 +112,7 @@ class ReadAloudController(
         job?.cancel()
         job = null
         chain.stop()
-        status = status.copy(state = ReadAloudState.Paused)
+        update(status.copy(state = ReadAloudState.Paused))
     }
 
     fun stop() {
@@ -100,7 +121,7 @@ class ReadAloudController(
         chain.stop()
         segments = emptyList()
         cursor = 0
-        status = ReadAloudStatus()
+        update(ReadAloudStatus())
     }
 
     /** Re-reads the current page from its first sentence. */
@@ -130,18 +151,18 @@ class ReadAloudController(
         chain.stop()
         cursor = bounded
         val segment = segments[bounded]
-        status = status.copy(
+        update(status.copy(
             text = segment.text,
             index = bounded,
             total = segments.size,
             start = segment.start,
             end = segment.end,
             error = null,
-        )
+        ))
         // Stepping while playing keeps playing; stepping while paused stays paused, like every
         // audiobook player — otherwise "let me hear that again" would race the voice.
         if (wasSpeaking) {
-            status = status.copy(state = ReadAloudState.Speaking)
+            update(status.copy(state = ReadAloudState.Speaking))
             runLoop()
         }
     }
@@ -154,23 +175,23 @@ class ReadAloudController(
                     if (status.state != ReadAloudState.Speaking) return@withLock
                     val segment = segments.getOrNull(cursor) ?: break
 
-                    status = status.copy(
+                    update(status.copy(
                         text = segment.text,
                         index = cursor,
                         total = segments.size,
                         start = segment.start,
                         end = segment.end,
-                    )
+                    ))
                     val outcome = chain.speak(SpeakRequest(segment.text, rate = rate))
 
                     when (outcome) {
                         SpeakOutcome.Spoken -> cursor++
                         SpeakOutcome.Stopped -> return@withLock
                         is SpeakOutcome.Failed -> {
-                            status = status.copy(
+                            update(status.copy(
                                 state = ReadAloudState.Idle,
                                 error = outcome.error.message,
-                            )
+                            ))
                             return@withLock
                         }
                     }
@@ -183,19 +204,19 @@ class ReadAloudController(
                         segments = splitSentences(textProvider())
                         cursor = 0
                         if (segments.isNotEmpty()) {
-                            status = status.copy(
+                            update(status.copy(
                                 total = segments.size,
                                 index = 0,
                                 text = segments.first().text,
                                 start = segments.first().start,
                                 end = segments.first().end,
-                            )
+                            ))
                             runLoop()
                             return@withLock
                         }
                     }
                 }
-                status = status.copy(state = ReadAloudState.Idle, error = null)
+                update(status.copy(state = ReadAloudState.Idle, error = null))
             }
         }
     }

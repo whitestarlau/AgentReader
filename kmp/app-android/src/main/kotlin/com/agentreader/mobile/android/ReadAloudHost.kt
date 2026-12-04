@@ -1,0 +1,63 @@
+package com.agentreader.mobile.android
+
+import android.content.Context
+import com.agentreader.mobile.tts.AndroidSystemTtsEngine
+import com.agentreader.mobile.tts.ReadAloudController
+import com.agentreader.mobile.tts.ReadAloudState
+import com.agentreader.mobile.tts.TtsChain
+import com.agentreader.mobile.tts.TtsEngineMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+
+/**
+ * Application-scoped owner of read-aloud.
+ *
+ * Read-aloud must survive the activity being backgrounded, rotated, or recreated while the screen
+ * is off, so the controller cannot live in a composition. The activity attaches its reader (text
+ * provider + page turner) and detaches it when the reader goes away; the foreground service keeps
+ * the process alive and provides the lock-screen controls.
+ */
+class ReadAloudHost(context: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val engine = AndroidSystemTtsEngine(context)
+
+    val controller = ReadAloudController(
+        scope = scope,
+        chain = TtsChain(listOf(engine), TtsEngineMode.Auto),
+        textProvider = { "" },
+    )
+
+    /** True while a document is open and the reader has registered its text provider. */
+    var readerAttached: Boolean = false
+        private set
+
+    fun attachReader(text: () -> String, nextPage: suspend () -> Boolean) {
+        controller.textProvider = text
+        controller.onRequestNextPage = nextPage
+        readerAttached = true
+    }
+
+    fun detachReader() {
+        readerAttached = false
+        controller.textProvider = { "" }
+        controller.onRequestNextPage = null
+        if (controller.status.state != ReadAloudState.Idle) controller.stop()
+    }
+
+    /** Speed and policy come from `settings.json`, read when a document is opened. */
+    fun applyPreferences(rate: Float, engineMode: TtsEngineMode) {
+        controller.rate = rate
+        controller.updateEngineMode(engineMode)
+    }
+
+    fun isSpeaking(): Boolean = controller.status.state != ReadAloudState.Idle
+
+    fun close() {
+        controller.close()
+        scope.cancel()
+    }
+}

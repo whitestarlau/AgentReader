@@ -149,4 +149,21 @@ class ChainTest {
         assertEquals(TtsErrorCode.Unavailable, (outcome as SpeakOutcome.Failed).error.code)
         assertTrue(outcome.error.message.contains("本机语音"), outcome.error.message)
     }
+
+    @Test
+    fun modeCanChangeWhileThePageIsBeingRead() = runTest {
+        val local = FakeEngine("system", offline = true)
+        val chain = TtsChain(listOf(local), TtsEngineMode.OnlineOnly)
+
+        // Online-only with no online engine: the promise holds, nothing speaks.
+        val blocked = chain.speak(SpeakRequest("第一句。"))
+        assertTrue(blocked is SpeakOutcome.Failed, blocked.toString())
+        assertEquals(0, local.speaks)
+
+        // The user switches to 仅本地 mid-page; the next sentence must use the device voice.
+        chain.mode = TtsEngineMode.LocalOnly
+        val spoken = chain.speak(SpeakRequest("第二句。"))
+        assertTrue(spoken is SpeakOutcome.Spoken, spoken.toString())
+        assertEquals(1, local.speaks)
+    }
 }
