@@ -2,6 +2,7 @@ package com.agentreader.mobile.ui
 
 import com.agentreader.mobile.sync.HlcClock
 import com.agentreader.mobile.sync.SettingsFile
+import io.github.yuroyami.kitepdf.core.render.ReaderImages
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.RgbColor
 
@@ -12,7 +13,20 @@ enum class ReaderAppearanceTheme(val id: String, val label: String) {
     Dark("dark", "夜间"),
     ;
 
+    /**
+     * The theme handed to the viewer.
+     *
+     * Non-light themes ask for `ReaderImages.LineArt`, which also recolours line art. A scanned or
+     * text-as-image page (and most fixed-layout PDFs) is one big image: without this, night mode
+     * paints black glyphs on dark paper — the page is themed but unreadable.
+     */
     val kite: ReaderTheme
+        get() = when (this) {
+            Light -> ReaderTheme.Light
+            Sepia, Dark -> base.withImages(ReaderImages.LineArt)
+        }
+
+    private val base: ReaderTheme
         get() = when (this) {
             Light -> ReaderTheme.Light
             Sepia -> ReaderTheme.Sepia
@@ -33,8 +47,10 @@ enum class ReaderAppearanceTheme(val id: String, val label: String) {
  */
 data class ReaderAppearance(
     val theme: ReaderAppearanceTheme = ReaderAppearanceTheme.Light,
-    /** 90 % … 180 %; only reflowable books change size with it. */
+    /** 80 % … 180 %; only reflowable books change size with it. */
     val fontScale: Float = 1f,
+    /** Multiplies every line's height; 1.0 is as authored. Reflow only. */
+    val lineHeight: Float = 1.0f,
 ) {
     /** Point size handed to KitePDF; 12 pt is the library's own default. */
     val epubFontSize: Double get() = 12.0 * fontScale.coerceIn(0.75f, 2.0f)
@@ -73,6 +89,10 @@ object ReaderAppearancePreference {
 
     private const val THEME_KEY = "readerTheme"
     private const val FONT_SCALE_KEY = "readerFontScale"
+    private const val LINE_HEIGHT_KEY = "readerLineHeight"
+
+    /** The four line heights the sheet offers; KitePDF wants a multiplier, not points. */
+    val LINE_HEIGHTS: List<Float> = listOf(1.0f, 1.2f, 1.4f, 1.6f)
 
     const val MIN_SCALE: Float = 0.8f
     const val MAX_SCALE: Float = 1.8f
@@ -83,6 +103,7 @@ object ReaderAppearancePreference {
         return ReaderAppearance(
             theme = ReaderAppearanceTheme.fromId(values[THEME_KEY]),
             fontScale = values[FONT_SCALE_KEY]?.toFloatOrNull()?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f,
+            lineHeight = values[LINE_HEIGHT_KEY]?.toFloatOrNull()?.coerceIn(1.0f, 2.0f) ?: 1.0f,
         )
     }
 
@@ -90,6 +111,7 @@ object ReaderAppearancePreference {
         val values = settings.readValues().toMutableMap()
         values[THEME_KEY] = appearance.theme.id
         values[FONT_SCALE_KEY] = (kotlin.math.round(appearance.fontScale.coerceIn(MIN_SCALE, MAX_SCALE) * 100) / 100).toString()
+        values[LINE_HEIGHT_KEY] = (kotlin.math.round(appearance.lineHeight.coerceIn(1.0f, 2.0f) * 10) / 10).toString()
         settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
     }
 }

@@ -198,6 +198,25 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### 阅读器：PDF 夜间、行距（2026-12-04）
+
+上一轮的主题只对 EPUB 传了 `theme`，PDF 传 `null` —— 结果 PDF 在夜间模式下是「深色底 + 原样黑字」，
+几乎读不了。这轮补齐：
+
+| 问题 | 原因 | 修法 |
+| --- | --- | --- |
+| PDF 夜间没有反相 | `KiteDocViewColors(theme = null)`，只有我们的 `pageBackground` 生效，页面栅格原样贴上去 | 两种格式都传主题，让 viewer 对栅格做颜色映射 |
+| 扫描件/文字即图片的页面仍是黑字 | `ReaderTheme.Dark` 默认 `ReaderImages.Unchanged`（照片不该反相） | 非白纸主题改用 `theme.withImages(ReaderImages.LineArt)`：线稿也跟着变浅，照片保持原色 |
+
+实测（模拟器，`joss-10644`，正常排版的 PDF）：夜间 → 深色纸 + 浅色正文 + 链接保持蓝色，可读；
+切回白纸 → 白纸黑字，标注高亮不受影响。
+
+行距也接上了：`EpubSettings.lineHeightScale`，面板里 1.0 / 1.2 / 1.4 / 1.6 四档，写
+`settings.json` 的 `readerLineHeight`。实测 1.4× 后行距明显变宽、仍在第 2 章。
+
+教训：主题这类「看起来只是一个颜色」的东西，必须两种版式各看一眼 —— PDF 与 EPUB 的渲染路径不同，
+一个参数在一边生效不代表另一边也对。
+
 ### 阅读器：主题与 EPUB 字号（2026-12-04）
 
 桌面版有主题与排版设置，移动端一直只有白底 12pt。查了 KitePDF 源码后发现两个入口都在，只是没接：

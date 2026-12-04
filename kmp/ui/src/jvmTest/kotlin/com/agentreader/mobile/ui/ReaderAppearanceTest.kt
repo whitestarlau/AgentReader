@@ -1,6 +1,7 @@
 package com.agentreader.mobile.ui
 
 import com.agentreader.mobile.sync.SettingsFile
+import io.github.yuroyami.kitepdf.core.render.ReaderImages
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -84,6 +85,28 @@ class ReaderAppearanceTest {
         }
         assertNull(ReaderAppearanceColors.textColor(ReaderAppearanceTheme.Light), "white paper keeps authored colours")
         assertTrue(ReaderAppearanceColors.textColor(ReaderAppearanceTheme.Dark) != null)
+    }
+
+    @Test
+    fun nonLightThemesAlsoRecolourLineArt() {
+        // A scanned page is one big image: without LineArt, night mode paints black glyphs on dark paper.
+        assertEquals(ReaderImages.Unchanged, ReaderAppearanceTheme.Light.kite.images)
+        assertEquals(ReaderImages.LineArt, ReaderAppearanceTheme.Dark.kite.images)
+        assertEquals(ReaderImages.LineArt, ReaderAppearanceTheme.Sepia.kite.images)
+    }
+
+    @Test
+    fun lineHeightRoundTripsAndClamps() {
+        val file = settings()
+        assertEquals(1.0f, ReaderAppearancePreference.read(file).lineHeight)
+
+        ReaderAppearancePreference.write(file, ReaderAppearance(lineHeight = 1.4f))
+        assertEquals(1.4f, ReaderAppearancePreference.read(file).lineHeight)
+        assertEquals("1.4", file.readValues()["readerLineHeight"])
+
+        ReaderAppearancePreference.write(file, ReaderAppearance(lineHeight = 9f))
+        assertEquals(2.0f, ReaderAppearancePreference.read(file).lineHeight)
+        assertTrue(ReaderAppearancePreference.LINE_HEIGHTS.contains(1.0f))
     }
 
     @Test

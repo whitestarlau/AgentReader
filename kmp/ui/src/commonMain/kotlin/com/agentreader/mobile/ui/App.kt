@@ -137,6 +137,7 @@ fun AgentReaderApp(
                     val look = ReaderAppearancePreference.read(appearanceSettings)
                     state.typography = DocumentEngine.EpubTypography(
                         fontSize = look.epubFontSize,
+                        lineHeightScale = look.lineHeight.toDouble(),
                         textColor = ReaderAppearanceColors.textColor(look.theme),
                     )
                 }
@@ -694,7 +695,10 @@ private fun ReaderScreen(
                 colors = KiteDocViewColors(
                     pageBackground = Color(ReaderAppearanceColors.pageBackground(appearance.theme)),
                     viewportBackground = Color(ReaderAppearanceColors.viewportBackground(appearance.theme)),
-                    theme = if (doc.isEpub) appearance.theme.kite else null,
+                    // Reflow and fixed layout both take the theme: for a PDF the viewer recolours
+                    // the rendered page, so night mode is a dark *page*, not a white page in a
+                    // dark frame.
+                    theme = appearance.theme.kite,
                 ),
                 userScrollEnabled = !rectMode,
                 selectionEnabled = !rectMode,
@@ -781,6 +785,7 @@ private fun ReaderScreen(
                 appearanceSettings?.let { ReaderAppearancePreference.write(it, next) }
                 state.typography = DocumentEngine.EpubTypography(
                     fontSize = next.epubFontSize,
+                    lineHeightScale = next.lineHeight.toDouble(),
                     textColor = ReaderAppearanceColors.textColor(next.theme),
                     backgroundColor = null,
                 )

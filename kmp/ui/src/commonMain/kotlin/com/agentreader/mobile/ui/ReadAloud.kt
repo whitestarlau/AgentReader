@@ -162,6 +162,27 @@ fun DisplaySheet(
                     "字号改变会重新排版，并回到原来的位置。",
                     style = MaterialTheme.typography.bodySmall,
                 )
+
+                Text("行距", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (value in ReaderAppearancePreference.LINE_HEIGHTS) {
+                        val selected = kotlin.math.abs(appearance.lineHeight - value) < 0.01f
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.clickable { onChange(appearance.copy(lineHeight = value)) },
+                        ) {
+                            Text(
+                                "${value}×",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             } else {
                 Text(
                     "PDF 的字号是页面的一部分，改不了；用 ⋮ 里的「放大 / 缩小」缩放页面。",
