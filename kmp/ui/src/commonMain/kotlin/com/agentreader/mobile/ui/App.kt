@@ -65,6 +65,7 @@ import com.agentreader.mobile.engine.OutlineEntry
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 import io.github.yuroyami.kitepdf.compose.KiteDocView
 import io.github.yuroyami.kitepdf.compose.KiteDocViewColors
+import io.github.yuroyami.kitepdf.compose.KiteZoomSpec
 import io.github.yuroyami.kitepdf.compose.KiteDocViewState
 import io.github.yuroyami.kitepdf.compose.KitePageHit
 import io.github.yuroyami.kitepdf.compose.KiteSelectionMenu
@@ -599,6 +600,22 @@ private fun ReaderScreen(
                             }
                             HorizontalDivider()
                             DropdownMenuItem(
+                                text = { Text("放大") },
+                                onClick = { menuOpen = false; scope.launch { zoomBy(view, 1.25f) } },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("缩小") },
+                                onClick = { menuOpen = false; scope.launch { zoomBy(view, 0.8f) } },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    val percent = (view.zoom * 100).toInt()
+                                    Text(if (percent == 100) "重置缩放" else "重置缩放（$percent%）")
+                                },
+                                onClick = { menuOpen = false; scope.launch { view.resetZoom() } },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("单页翻页") },
                                 onClick = {
                                     menuOpen = false
@@ -646,6 +663,14 @@ private fun ReaderScreen(
                 state = view,
                 modifier = Modifier.fillMaxSize(),
                 layout = layout,
+                zoomSpec = KiteZoomSpec(
+                    pinchEnabled = true,
+                    doubleTapEnabled = true,
+                    panEnabled = true,
+                    minZoom = 0.5f,
+                    maxZoom = 6f,
+                    doubleTapZoom = 2f,
+                ),
                 colors = KiteDocViewColors(
                     pageBackground = Color.White,
                     viewportBackground = Color(0xFF1A1A1A),
@@ -792,6 +817,18 @@ private fun RectSelectionOverlay(
     }
 }
 
+/**
+ * Zooms in or out by [factor], clamped to the viewer's own range.
+ *
+ * Pinch works too (`KiteZoomSpec`), but a phone one-handed in a bus needs buttons: pinch needs two
+ * hands and loses the reading position.
+ */
+private suspend fun zoomBy(view: KiteDocViewState, factor: Float) {
+    val range = view.zoomRange
+    val target = (view.zoom * factor).coerceIn(range.start, range.endInclusive)
+    view.setZoom(target)
+}
+
 /** Moves [delta] pages from the current one, clamped to the document. */
 private suspend fun stepPages(view: KiteDocViewState, delta: Int) {
     val total = view.knownPageCount
@@ -817,5 +854,7 @@ private fun pageLabel(view: KiteDocViewState, doc: LoadedDocument): String {
     }
     val page = view.currentPage + 1
     val total = view.knownPageCount
-    return if (view.isComplete) "$page / $total" else "$page / ~$total"
+    val percent = (view.zoom * 100).toInt()
+    val zoom = if (percent == 100) "" else " · $percent%"
+    return if (view.isComplete) "$page / $total$zoom" else "$page / ~$total$zoom"
 }
