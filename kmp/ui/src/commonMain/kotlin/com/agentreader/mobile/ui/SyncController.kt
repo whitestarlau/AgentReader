@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.newUuid
+import com.agentreader.mobile.secrets.InMemorySecretStore
+import com.agentreader.mobile.secrets.SecretKeys
+import com.agentreader.mobile.secrets.SecretStore
 import com.agentreader.mobile.sync.BookTransfer
 import com.agentreader.mobile.sync.DocPort
 import com.agentreader.mobile.sync.HlcClock
@@ -47,6 +50,8 @@ class SyncController(
     private val library: Library,
     private val settings: SettingsFile,
     private val store: SyncStore,
+    /** The WebDAV password lives in the keystore, not in settings.json. */
+    private val secrets: SecretStore = InMemorySecretStore(),
 ) {
     var state by mutableStateOf<SyncUiState>(SyncUiState.Idle)
         private set
@@ -56,7 +61,7 @@ class SyncController(
         return SyncConfig(
             endpoint = values["syncEndpoint"].orEmpty(),
             user = values["syncUser"].orEmpty(),
-            password = values["syncPassword"].orEmpty(),
+            password = secrets.get(SecretKeys.SYNC_PASSWORD).orEmpty(),
             root = values["syncRoot"].orEmpty().ifEmpty { "AgentReader" },
             books = values["syncBooks"] == "1",
         )
@@ -68,12 +73,16 @@ class SyncController(
             val values = settings.readValues().toMutableMap()
             values["syncEndpoint"] = endpoint.trim().trimEnd('/')
             values["syncUser"] = user
-            values["syncPassword"] = password
+
             values["syncRoot"] = root.trim().ifEmpty { "AgentReader" }
             values["syncBooks"] = if (books) "1" else "0"
             val deviceId = values["syncDeviceId"] ?: newUuid()
             values["syncDeviceId"] = deviceId
             settings.writeValuesChanging(values, HlcClock(deviceId))
+            secrets.put(SecretKeys.SYNC_PASSWORD, password)
+            // Older builds wrote the password into settings.json; never keep a second copy.
+            val cleaned = settings.readValues().filterKeys { !SecretKeys.isSecret(it) }
+            if (cleaned.size != settings.readValues().size) settings.writeValues(cleaned)
 
             val backend = createWebDavBackend(
                 endpoint = values.getValue("syncEndpoint") + "/",

@@ -42,10 +42,14 @@ class MainActivity : ComponentActivity() {
 
         val base = filesDir.absolutePath
         val settingsFile = SettingsFile("$base/settings.json", "$base/settings-stamps.json")
+        val secrets = com.agentreader.mobile.secrets.createSecretStore("agentreader", base)
+        // Older builds kept the keys in settings.json; move them on first launch.
+        com.agentreader.mobile.sync.SecretMigration.migrate(settingsFile, secrets)
         val syncController = SyncController(
             library = engine.library,
             settings = settingsFile,
             store = SyncStore("$base/sync"),
+            secrets = secrets,
         )
         val aiConfig: () -> com.agentreader.mobile.ai.AiConfig? = {
             val values = settingsFile.readValues()
@@ -55,7 +59,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 com.agentreader.mobile.ai.AiConfig(
                     baseUrl = url,
-                    apiKey = values["aiApiKey"].orEmpty(),
+                    apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY).orEmpty(),
                     model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
                     api = values["aiApi"].orEmpty().ifEmpty { "openai" },
                 )
@@ -69,7 +73,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 com.agentreader.mobile.ai.WebSearchConfig(
                     backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
-                    apiKey = values["webSearchApiKey"].orEmpty(),
+                    apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.WEB_SEARCH_API_KEY).orEmpty(),
                     maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
                 )
             }
@@ -115,7 +119,7 @@ class MainActivity : ComponentActivity() {
                 commands = commands,
                 onPickFile = { launcher.launch(arrayOf("application/pdf", "application/epub+zip")) },
                 syncController = syncController,
-                aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile),
+                aiSettings = com.agentreader.mobile.ui.AiSettingsController(settingsFile, secrets),
                 aiConfig = aiConfig,
                 webSearchConfig = webSearchConfig,
                 saveFile = { name, _, bytes ->

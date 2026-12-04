@@ -44,12 +44,21 @@ import kotlin.coroutines.resume
  */
 fun MainViewController(): UIViewController = ComposeUIViewController {
     val engine = remember { DocumentEngine(Library(documentsLibraryPath())) }
+    val secrets = remember {
+        com.agentreader.mobile.secrets.createSecretStore(
+            "agentreader",
+            documentsLibraryPath().removeSuffix("/library"),
+        )
+    }
     val syncController = remember {
         val base = documentsLibraryPath().removeSuffix("/library")
+        val settings = SettingsFile("$base/settings.json", "$base/settings-stamps.json")
+        com.agentreader.mobile.sync.SecretMigration.migrate(settings, secrets)
         SyncController(
             library = engine.library,
-            settings = SettingsFile("$base/settings.json", "$base/settings-stamps.json"),
+            settings = settings,
             store = SyncStore("$base/sync"),
+            secrets = secrets,
         )
     }
     val settingsFile = remember { SettingsFile("${documentsLibraryPath().removeSuffix("/library")}/settings.json", "${documentsLibraryPath().removeSuffix("/library")}/settings-stamps.json") }
@@ -58,7 +67,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         val url = values["aiBaseUrl"].orEmpty()
         if (url.isBlank()) null else com.agentreader.mobile.ai.AiConfig(
             baseUrl = url,
-            apiKey = values["aiApiKey"].orEmpty(),
+            apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY).orEmpty(),
             model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
             api = values["aiApi"].orEmpty().ifEmpty { "openai" },
         )
@@ -67,7 +76,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         val values = settingsFile.readValues()
         if (values["webSearchEnabled"] != "1") null else com.agentreader.mobile.ai.WebSearchConfig(
             backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
-            apiKey = values["webSearchApiKey"].orEmpty(),
+            apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.WEB_SEARCH_API_KEY).orEmpty(),
             maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
         )
     }
@@ -91,7 +100,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
     AgentReaderApp(
         state = state,
         syncController = syncController,
-        aiSettings = AiSettingsController(settingsFile),
+        aiSettings = AiSettingsController(settingsFile, secrets),
         aiConfig = aiConfig,
         webSearchConfig = webSearchConfig,
         onPickFile = {

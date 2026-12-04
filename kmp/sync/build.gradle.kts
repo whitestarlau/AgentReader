@@ -24,6 +24,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":engine"))
+            // Credentials leave settings.json for the platform keystore.
+            api(project(":secrets"))
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.okio)
             implementation(libs.ktor.client.core)

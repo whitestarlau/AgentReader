@@ -45,6 +45,7 @@ dependencies {
     implementation(project(":ui"))
     // The host constructs the platform voice itself; `:ui` stays platform-agnostic.
     implementation(project(":tts"))
+    implementation(project(":secrets"))
     implementation(libs.androidx.activity.compose)
     // MediaSessionCompat: lock-screen and headset controls for read-aloud.
     implementation(libs.androidx.media)

@@ -105,12 +105,16 @@ fun main(args: Array<String>) {
         dataDir.resolve("settings.json").toString(),
         dataDir.resolve("settings-stamps.json").toString(),
     )
+    val secrets = com.agentreader.mobile.secrets.createSecretStore("agentreader", dataDir.toString())
+    // Older builds kept the keys in settings.json; move them on first launch.
+    com.agentreader.mobile.sync.SecretMigration.migrate(settingsFile, secrets)
     val syncController = SyncController(
         library = library,
         settings = settingsFile,
         store = SyncStore(dataDir.resolve("sync").toString()),
+        secrets = secrets,
     )
-    val aiSettings = AiSettingsController(settingsFile)
+    val aiSettings = AiSettingsController(settingsFile, secrets)
 
     // `--open <file>`: import (dedup by content hash) and show a document straight away.
     val openPath = args.indexOf("--open").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
@@ -123,7 +127,7 @@ fun main(args: Array<String>) {
         } else {
             AiConfig(
                 baseUrl = url,
-                apiKey = values["aiApiKey"].orEmpty(),
+                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY).orEmpty(),
                 model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
                 api = values["aiApi"].orEmpty().ifEmpty { "openai" },
             )
@@ -136,7 +140,7 @@ fun main(args: Array<String>) {
         } else {
             WebSearchConfig(
                 backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
-                apiKey = values["webSearchApiKey"].orEmpty(),
+                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.WEB_SEARCH_API_KEY).orEmpty(),
                 maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
             )
         }
@@ -416,7 +420,13 @@ private fun syncOnce(dataDir: Path): Int {
         dataDir.resolve("settings.json").toString(),
         dataDir.resolve("settings-stamps.json").toString(),
     )
-    val controller = SyncController(library, settings, SyncStore(dataDir.resolve("sync").toString()))
+    val secrets = com.agentreader.mobile.secrets.createSecretStore("agentreader", dataDir.toString())
+    val controller = SyncController(
+        library = library,
+        settings = settings,
+        store = SyncStore(dataDir.resolve("sync").toString()),
+        secrets = secrets,
+    )
     val config = controller.config()
     if (config.endpoint.isBlank()) {
         println("no sync endpoint in ${dataDir.resolve("settings.json")}")
@@ -476,7 +486,13 @@ private fun fetchOriginal(dataDir: Path, docId: String): Int {
         dataDir.resolve("settings.json").toString(),
         dataDir.resolve("settings-stamps.json").toString(),
     )
-    val controller = SyncController(library, settings, SyncStore(dataDir.resolve("sync").toString()))
+    val secrets = com.agentreader.mobile.secrets.createSecretStore("agentreader", dataDir.toString())
+    val controller = SyncController(
+        library = library,
+        settings = settings,
+        store = SyncStore(dataDir.resolve("sync").toString()),
+        secrets = secrets,
+    )
     val target = library.meta(docId)?.id
         ?: library.meta(docId.take(8))?.id
         ?: library.list().firstOrNull { it.id.startsWith(docId) }?.id

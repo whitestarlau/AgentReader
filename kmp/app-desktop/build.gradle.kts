@@ -12,6 +12,7 @@ dependencies {
     implementation(project(":sync"))
     implementation(project(":ai"))
     implementation(project(":tts"))
+    implementation(project(":secrets"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
 }
