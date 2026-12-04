@@ -10,7 +10,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +45,12 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncScreen(controller: SyncController, ai: AiSettingsController, onBack: () -> Unit) {
+fun SyncScreen(
+    controller: SyncController,
+    ai: AiSettingsController,
+    readAloudSettings: com.agentreader.mobile.sync.SettingsFile?,
+    onBack: () -> Unit,
+) {
     var tab by remember { mutableStateOf(0) }
 
     Scaffold(
@@ -63,9 +73,15 @@ fun SyncScreen(controller: SyncController, ai: AiSettingsController, onBack: () 
                     onClick = { tab = 1 },
                     text = { Text("云同步") },
                 )
+                Tab(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    text = { Text("朗读") },
+                )
             }
             when (tab) {
                 0 -> AiSettingsTab(ai)
+                2 -> ReadAloudSettingsTab(readAloudSettings)
                 else -> SyncTab(controller)
             }
         }
@@ -261,6 +277,81 @@ private fun SyncTab(controller: SyncController) {
             }
 
             is SyncUiState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/** 朗读: speed and engine policy. Both are ordinary settings, so they sync across devices. */
+@Composable
+private fun ReadAloudSettingsTab(settings: com.agentreader.mobile.sync.SettingsFile?) {
+    if (settings == null) {
+        Text("这个宿主没有接入设置存储", modifier = Modifier.padding(24.dp))
+        return
+    }
+    var rate by remember { mutableStateOf(ReadAloudPreference.rate(settings)) }
+    var mode by remember { mutableStateOf(ReadAloudPreference.mode(settings)) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            "朗读用这台设备自带的语音，不需要下载模型；能离线读，也不需要 API Key。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        Text("语速", style = MaterialTheme.typography.titleSmall)
+        Row(
+            // Seven chips do not fit a phone width; scroll instead of squashing the last one.
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (value in listOf(0.7f, 0.85f, 1.0f, 1.15f, 1.3f, 1.6f, 2.0f)) {
+                val selected = kotlin.math.abs(rate - value) < 0.01f
+                Surface(
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.clickable {
+                        rate = value
+                        ReadAloudPreference.writeRate(settings, value)
+                    },
+                ) {
+                    Text(
+                        "${value}×",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        Text("引擎策略", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "现在移动端只有本机语音可用；「仅在线」会因为没有在线引擎而直接报错，这是预期的。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        for (option in com.agentreader.mobile.tts.TtsEngineMode.entries) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = mode == option,
+                    onClick = {
+                        mode = option
+                        ReadAloudPreference.writeMode(settings, option)
+                    },
+                )
+                Column {
+                    Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(option.desc, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 }

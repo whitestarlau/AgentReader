@@ -42,6 +42,37 @@ fun parseHexColor(hex: String): Color? {
     }
 }
 
+/** The sentence being read aloud: painted in place, never saved, never synced. */
+const val SPOKEN_HIGHLIGHT_ID: String = "tts-spoken"
+
+/**
+ * Builds the highlight that follows the voice.
+ *
+ * Both the offsets and the page text come from the same `doc.text(location)` string the speaker
+ * was given, so the painted rects match what is actually being said.
+ */
+fun LoadedDocument.spokenHighlight(location: KiteLocation, start: Int, end: Int): KiteHighlight? {
+    if (start < 0 || end <= start) return null
+    val quads = quadsForText(location, start, end)
+    if (quads.isEmpty()) return null
+    // `quadsForText` already returns display-space rects (KitePDF reports them that way), which is
+    // exactly what `KiteSearchHit` wants.
+    val rects = quads.map { com.agentreader.mobile.engine.Rect(it.x, it.y, it.w, it.h) }
+    val spoken = runCatching {
+        val pageText = text(location)
+        pageText.substring(start, minOf(end, pageText.length))
+    }.getOrNull().orEmpty()
+    return KiteHighlight(
+        hit = KiteSearchHit(
+            location = location,
+            quads = rects.map { io.github.yuroyami.kitepdf.core.KiteRectangle(it.x, it.y, it.x + it.w, it.y + it.h) },
+            text = spoken,
+        ),
+        color = Color(0x66FF9800),
+        id = SPOKEN_HIGHLIGHT_ID,
+    )
+}
+
 /** Rebuilds a saved annotation as something the viewer can paint. */
 fun LoadedDocument.toKiteHighlight(annotation: Annotation): KiteHighlight? {
     val chapter = annotation.chapter

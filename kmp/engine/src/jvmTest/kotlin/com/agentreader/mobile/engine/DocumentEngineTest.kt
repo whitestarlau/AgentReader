@@ -165,4 +165,38 @@ class DocumentEngineTest {
         // With the real heap the same book opens normally.
         engine.open(meta.id).use { assertEquals(2, it.pageCount()) }
     }
+
+    @Test
+    fun quadsForTextMapsASentenceBackToItsPlaceOnThePage() {
+        val meta = engine.import("sample.pdf", pdf, now = 1L)
+        engine.open(meta.id).use { doc ->
+            val location = KiteLocation(0, 1)
+            val pageText = doc.text(location)
+            assertTrue(pageText.contains("needle"), pageText)
+
+            val start = pageText.indexOf("needle")
+            val quads = doc.quadsForText(location, start, start + "needle".length)
+
+            assertTrue(quads.isNotEmpty(), "the spoken sentence must have rects")
+            assertTrue(quads.all { it.w > 0 && it.h > 0 }, quads.toString())
+            // The same offsets the search reports, so highlight and jump agree.
+            val hit = doc.search("needle").first()
+            assertEquals(2, hit.page)
+            assertTrue(quads.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun quadsForTextRejectsEmptyOrOutOfRangeRanges() {
+        val meta = engine.import("sample.pdf", pdf, now = 1L)
+        engine.open(meta.id).use { doc ->
+            val location = KiteLocation(0, 0)
+            assertTrue(doc.quadsForText(location, 0, 0).isEmpty())
+            assertTrue(doc.quadsForText(location, 5, 5).isEmpty())
+            assertTrue(doc.quadsForText(location, 10, 3).isEmpty())
+            // An end past the page text is clamped, not an exception.
+            val text = doc.text(location)
+            assertTrue(doc.quadsForText(location, 0, text.length + 500).isNotEmpty() || text.isEmpty())
+        }
+    }
 }

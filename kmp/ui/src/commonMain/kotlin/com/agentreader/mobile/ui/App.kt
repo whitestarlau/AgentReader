@@ -106,6 +106,8 @@ fun AgentReaderApp(
      * hosts without a platform voice want.
      */
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)? = null,
+    /** Where read-aloud preferences live; null hides the 朗读 settings tab. */
+    ttsSettings: com.agentreader.mobile.sync.SettingsFile? = null,
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -125,6 +127,7 @@ fun AgentReaderApp(
                     SyncScreen(
                         controller = syncController,
                         ai = aiSettings,
+                        readAloudSettings = ttsSettings,
                         onBack = {
                             showSync = false
                             // A sync may have added or removed books; the shelf list is a snapshot.
@@ -139,7 +142,18 @@ fun AgentReaderApp(
                         onOpenSettings = { showSync = true },
                     )
                 } else {
-                    ReaderScreen(state, doc, aiConfig, webSearchConfig, saveFile, initialLayout, commands, onLayoutChanged, ttsEngineFactory)
+                    ReaderScreen(
+                        state = state,
+                        doc = doc,
+                        aiConfig = aiConfig,
+                        webSearchConfig = webSearchConfig,
+                        saveFile = saveFile,
+                        initialLayout = initialLayout,
+                        commands = commands,
+                        onLayoutChanged = onLayoutChanged,
+                        ttsEngineFactory = ttsEngineFactory,
+                        ttsSettings = ttsSettings,
+                    )
                 }
                 if (state.busy) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -356,6 +370,7 @@ private fun ReaderScreen(
     commands: ReaderCommands?,
     onLayoutChanged: ((ReaderLayoutMode) -> Unit)?,
     ttsEngineFactory: (() -> com.agentreader.mobile.tts.TtsEngine?)?,
+    ttsSettings: com.agentreader.mobile.sync.SettingsFile?,
 ) {
     val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
     val view = rememberKiteDocViewState(doc.kite, initial)
@@ -429,7 +444,12 @@ private fun ReaderScreen(
         ttsEngineFactory?.invoke()?.let { engine ->
             com.agentreader.mobile.tts.ReadAloudController(
                 scope = scope,
-                chain = com.agentreader.mobile.tts.TtsChain(listOf(engine)),
+                chain = com.agentreader.mobile.tts.TtsChain(
+                    engines = listOf(engine),
+                    mode = ttsSettings?.let { ReadAloudPreference.mode(it) }
+                        ?: com.agentreader.mobile.tts.TtsEngineMode.Auto,
+                ),
+                rate = ttsSettings?.let { ReadAloudPreference.rate(it) } ?: 1f,
                 textProvider = { doc.text(view.currentLocation) },
                 onRequestNextPage = {
                     val before = view.currentPage
@@ -444,8 +464,24 @@ private fun ReaderScreen(
         onDispose { ttsController?.close() }
     }
 
-    LaunchedEffect(annotations.toList()) {
-        view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
+    // Saved annotations plus the sentence being spoken: rebuilt whenever either changes.
+    LaunchedEffect(annotations.toList(), ttsController?.status?.index, ttsController?.status?.start) {
+        val saved = annotations.mapNotNull { doc.toKiteHighlight(it) }
+        val status = ttsController?.status
+        val spoken = if (status != null && status.state != com.agentreader.mobile.tts.ReadAloudState.Idle) {
+            doc.spokenHighlight(view.currentLocation, status.start, status.end)
+        } else {
+            null
+        }
+        view.highlights = if (spoken == null) saved else saved + spoken
+    }
+
+    // Starting to read scrolls to the sentence, so the voice never runs ahead of the screen.
+    LaunchedEffect(ttsController?.status?.start) {
+        val status = ttsController?.status ?: return@LaunchedEffect
+        if (status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) return@LaunchedEffect
+        delay(150)
+        view.scrollTo(view.currentLocation)
     }
 
     LaunchedEffect(doc.meta.id) {

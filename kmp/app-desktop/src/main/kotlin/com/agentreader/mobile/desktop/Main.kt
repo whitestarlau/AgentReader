@@ -287,6 +287,7 @@ fun main(args: Array<String>) {
                     ReaderLayoutPreference.write(settingsFile, mode)
                 },
                 ttsEngineFactory = { CommandLineTtsEngine() },
+                ttsSettings = settingsFile,
                 onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
             )

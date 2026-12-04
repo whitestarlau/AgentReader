@@ -95,6 +95,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         initialLayout = ReaderLayoutPreference.read(settingsFile).toKiteLayout(),
         onLayoutChanged = { mode -> ReaderLayoutPreference.write(settingsFile, mode) },
         ttsEngineFactory = { com.agentreader.mobile.tts.IosSystemTtsEngine() },
+        ttsSettings = settingsFile,
         saveFile = { name, _, bytes -> exporter.export(name, bytes) },
     )
 }

@@ -1,6 +1,7 @@
 package com.agentreader.mobile.ui
 
 import com.agentreader.mobile.sync.SettingsFile
+import com.agentreader.mobile.tts.TtsEngineMode
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -50,5 +51,47 @@ class ReaderLayoutPreferenceTest {
         ReaderLayoutPreference.write(file, ReaderLayoutMode.Continuous)
         assertEquals("continuous", file.readValues()["readerLayout"])
         assertTrue(file.readStamps().containsKey("readerLayout"), "expected a sync stamp")
+    }
+
+    @Test
+    fun readAloudRateRoundTripsAndClamps() {
+        val file = settings()
+        assertEquals(1f, ReadAloudPreference.rate(file), "default speed is normal")
+
+        ReadAloudPreference.writeRate(file, 1.3f)
+        assertEquals(1.3f, ReadAloudPreference.rate(file))
+
+        // Stored values outside the slider range are clamped, not trusted.
+        val values = file.readValues().toMutableMap()
+        values["ttsRate"] = "9.0"
+        file.writeValues(values)
+        assertEquals(ReadAloudPreference.MAX_RATE, ReadAloudPreference.rate(file))
+
+        values["ttsRate"] = "not a number"
+        file.writeValues(values)
+        assertEquals(1f, ReadAloudPreference.rate(file))
+    }
+
+    @Test
+    fun readAloudModeDefaultsToAutoAndSurvivesUnknownValues() {
+        val file = settings()
+        assertEquals(TtsEngineMode.Auto, ReadAloudPreference.mode(file))
+
+        ReadAloudPreference.writeMode(file, TtsEngineMode.LocalOnly)
+        assertEquals(TtsEngineMode.LocalOnly, ReadAloudPreference.mode(file))
+
+        val values = file.readValues().toMutableMap()
+        values["ttsEngineMode"] = "banana"
+        file.writeValues(values)
+        assertEquals(TtsEngineMode.Auto, ReadAloudPreference.mode(file))
+    }
+
+    @Test
+    fun readAloudSettingsAreStampedForSync() {
+        val file = settings()
+        ReadAloudPreference.write(file, 1.6f, TtsEngineMode.OnlineFirst)
+        val stamps = file.readStamps()
+        assertTrue(stamps.containsKey("ttsRate"), stamps.toString())
+        assertTrue(stamps.containsKey("ttsEngineMode"), stamps.toString())
     }
 }

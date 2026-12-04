@@ -19,6 +19,12 @@ data class ReadAloudStatus(
     val index: Int = 0,
     val total: Int = 0,
     val error: String? = null,
+    /**
+     * Offsets of the current sentence inside the text the controller was given. The reader uses
+     * them to paint the sentence in place; they are -1 when nothing is being spoken.
+     */
+    val start: Int = -1,
+    val end: Int = -1,
 )
 
 /**
@@ -72,6 +78,8 @@ class ReadAloudController(
                     text = segments.first().text,
                     index = 0,
                     total = segments.size,
+                    start = segments.first().start,
+                    end = segments.first().end,
                 )
                 runLoop()
             }
@@ -109,7 +117,13 @@ class ReadAloudController(
                     if (status.state != ReadAloudState.Speaking) return@withLock
                     val segment = segments.getOrNull(cursor) ?: break
 
-                    status = status.copy(text = segment.text, index = cursor, total = segments.size)
+                    status = status.copy(
+                        text = segment.text,
+                        index = cursor,
+                        total = segments.size,
+                        start = segment.start,
+                        end = segment.end,
+                    )
                     val outcome = chain.speak(SpeakRequest(segment.text, rate = rate))
 
                     when (outcome) {
@@ -132,7 +146,13 @@ class ReadAloudController(
                         segments = splitSentences(textProvider())
                         cursor = 0
                         if (segments.isNotEmpty()) {
-                            status = status.copy(total = segments.size, index = 0)
+                            status = status.copy(
+                                total = segments.size,
+                                index = 0,
+                                text = segments.first().text,
+                                start = segments.first().start,
+                                end = segments.first().end,
+                            )
                             runLoop()
                             return@withLock
                         }

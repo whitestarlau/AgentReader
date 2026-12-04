@@ -198,6 +198,16 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### M4 续：句子高亮与朗读设置（2026-12-04 上午）
+
+| 主题 | 做法 | 验证 |
+| --- | --- | --- |
+| 句子高亮跟随 | 引擎新增 `quadsForText(location, start, end)`（`KiteStructuredText.quadsFor`，与 `doc.text()` 同一字符串，偏移天然对齐）；`ReadAloudStatus` 带上当前句的 `start/end`；阅读页把「已保存标注 + 当前朗读句」合成一份 `highlights`（橙色 `0x66FF9800`，id 固定 `tts-spoken`，从不落盘） | 模拟器：朗读时该句在页面上被橙色高亮，朗读条同步显示同一句；原有黄色标注高亮不受影响 |
+| 语速与引擎策略设置 | `ReadAloudPreference` 读写 `settings.json` 的 `ttsRate`（0.5–2.5，越界钳制）与 `ttsEngineMode`（五档），带同步戳；设置页新增第三个 Tab「朗读」 | 模拟器：点 1.3× 与「仅本地」→ `settings.json` 出现 `{"ttsRate":"1.3","ttsEngineMode":"local-only"}` 且带戳；点 2.0× 时按钮横向滚动不再被压扁 |
+| 空链提示 | 把「仅在线」当成端到端的错误路径来验：本机只有系统语音（local），在线链为空 | ✅ 朗读条显示「仅在线模式：当前没有可用的在线引擎。检查网络后重试，或把「引擎策略」改成自动。」，不会静默失败 |
+
+测试：engine +2（`quadsForText` 的映射与越界裁剪）、ui +3（语速/策略的往返、钳制、打戳），合计 127 项全绿。
+
 ### M4 起步：朗读（2026-12-04 凌晨）
 
 先做「纯逻辑 + 平台语音」这一层，不等 sherpa/ONNX 的产物问题解决：

@@ -1,5 +1,6 @@
 package com.agentreader.mobile.engine
 
+import kotlin.math.min
 import okio.Path.Companion.toPath
 
 import io.github.yuroyami.kitepdf.PdfDocument
@@ -70,6 +71,21 @@ class LoadedDocument internal constructor(
             }
         }
         return parts.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * Rects for `[start, end)` in the page's plain text, for the read-aloud highlight.
+     *
+     * The offsets come from the same string [text] returns, so the sentence being spoken can be
+     * painted exactly where it sits on the page — no search, no fuzzy matching.
+     */
+    fun quadsForText(location: KiteLocation, start: Int, end: Int): List<Quad> {
+        if (start < 0 || end <= start) return emptyList()
+        val structured = runCatching { kite.page(location).textContent() }.getOrNull() ?: return emptyList()
+        val clampedEnd = min(end, structured.charCount)
+        if (clampedEnd <= start) return emptyList()
+        val rects = runCatching { structured.quadsFor(start, clampedEnd) }.getOrNull() ?: return emptyList()
+        return rects.map(Geometry::toQuad)
     }
 
     /**
