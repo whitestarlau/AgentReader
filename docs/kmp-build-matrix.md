@@ -496,6 +496,31 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 
 已知未做：桌面菜单栏/快捷键、拖放导入、多窗口、jpackage 打包产物（`packageDmg` 等随 M5 收尾）。
 
+### 桌面打包（2026-12-04）
+
+阻塞点一直是「本机没有 `jpackage`」。这轮把它解决了，并且验证到**打包产物真的能跑**：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 下载 Temurin JDK 21（aarch64 macOS，191 MB）到工作区 `.jdk-download/`（已 gitignore） | ✅ 自带 `jpackage 21.0.13.1`、`jlink` |
+| 让构建吃它：`-PjdkHome=/path/to/jdk`（或 `AGENTREADER_PACKAGING_JDK`），**不需要**换 Gradle 自己的 `JAVA_HOME` | ✅ `checkRuntime` 通过，`createDistributable` 产出 `AgentReader.app`（138 MB，自带 JRE） |
+| `.app` 元数据 | ✅ `CFBundleIdentifier=com.agentreader.app`（与 Electron 一致）、ad-hoc 签名 + hardened runtime（`flags=adhoc,runtime`）、`CFBundleShortVersionString=1.0.0` |
+| 在**打包产物内部**跑 `--self-check` | ✅ 打开真实书库 7 本、渲染封面、抽取正文，输出 `SELF-CHECK: ok` |
+| 在**打包产物内部**跑 `--render` | ✅ 离屏渲染出书架 PNG（见截图），说明 Skiko/Compose 在这个 JRE 里也正常 |
+| 新增 `zipApp` 任务（`ditto -c -k --sequesterRsrc --keepParent`） | ✅ 产出 `AgentReader-1.0.0-macos-arm64.zip`（73 MB）；解压后签名保留、`--self-check` 依然通过 |
+| `packageDmg` | ⛔ **本环境不可用**：jpackage 需要 `hdiutil create`，而它在非登录会话/沙盒里直接返回「操作不被允许」（手工 `hdiutil create` 同样失败）。DMG 仍可在正常登录的终端里用同一条命令生成 |
+
+两个具体的坑：
+
+1. **macOS 的 bundle 版本必须以 ≥1 开头**：`packageVersion = "0.4.0"` 会被 jpackage 直接拒绝
+   （「app-version 中的第一个数字不能为零」）。桌面包改用 `1.0.0`，产品线仍是 0.4，
+   「关于」面板里把两者都写清楚。
+2. **`java.io.tmpdir`**：jpackage 在 `/var/folders/...` 下建临时镜像，沙盒拒绝；
+   把 `JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=<workspace>` 传进去才走到 hdiutil 那一步。
+
+下一步（发版前）：Windows 用 `packageMsi`（需要 WiX 3.x 在 PATH）、macOS 用正常终端跑 `packageDmg`、
+再按 D5 补签名与公证。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

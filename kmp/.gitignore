@@ -14,3 +14,7 @@ local.properties
 .dev-home/
 .xcode-derived/
 .xcode-tmp/
+
+# Local full JDK (jpackage/jlink): downloaded for packaging, never committed
+.jdk-download/
+.jdk-home/

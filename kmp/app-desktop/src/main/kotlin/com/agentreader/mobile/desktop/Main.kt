@@ -299,9 +299,10 @@ fun main(args: Array<String>) {
                     title = { Text("AgentReader") },
                     text = {
                         Text(
-                            "Kotlin Multiplatform 桌面宿主（Compose Desktop）\n" +
-                                "书库：${dataDir}\n" +
-                                "与 Electron 版共用同一份 library/settings/sync 文件。",
+                            "Kotlin Multiplatform 桌面版 1.0.0\n" +
+                                "（与 Electron 版 0.4 共用同一份 library/settings/sync 文件）\n\n" +
+                                "书库：$dataDir\n" +
+                                "macOS 包的 bundle 版本必须以 1 开头，所以这里与产品线 0.4 不同号。",
                         )
                     },
                     confirmButton = {
