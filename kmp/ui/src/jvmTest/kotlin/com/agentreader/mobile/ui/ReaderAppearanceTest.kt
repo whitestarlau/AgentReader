@@ -110,6 +110,22 @@ class ReaderAppearanceTest {
     }
 
     @Test
+    fun fontChoiceRoundTripsAndKeepsPublisherByDefault() {
+        val file = settings()
+        assertEquals(ReaderFontChoice.Publisher, ReaderAppearancePreference.read(file).font)
+        assertNull(ReaderFontChoice.Publisher.family, "publisher fonts = let the book decide")
+
+        ReaderAppearancePreference.write(file, ReaderAppearance(font = ReaderFontChoice.Sans))
+        assertEquals(ReaderFontChoice.Sans, ReaderAppearancePreference.read(file).font)
+        assertEquals("sans", file.readValues()["readerFontFamily"])
+
+        val values = file.readValues().toMutableMap()
+        values["readerFontFamily"] = "comic"
+        file.writeValues(values)
+        assertEquals(ReaderFontChoice.Publisher, ReaderAppearancePreference.read(file).font)
+    }
+
+    @Test
     fun darkThemeIsTheOnlyDarkOne() {
         assertTrue(ReaderAppearance(ReaderAppearanceTheme.Dark, 1f).isDark)
         assertTrue(!ReaderAppearance(ReaderAppearanceTheme.Sepia, 1f).isDark)

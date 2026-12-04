@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,6 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -39,9 +43,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/**
+ * The outline entry the reader is currently inside.
+ *
+ * "Inside" is the last entry at or before the current position — an outline lists the *start* of
+ * each section, so anything after that start and before the next one belongs to it. `-1` means the
+ * reader is before the first entry (front matter, a cover…).
+ */
+fun currentOutlineIndex(entries: List<OutlineEntry>, chapter: Int?, page: Int?): Int {
+    if (entries.isEmpty()) return -1
+    val byChapter = chapter != null && entries.any { it.chapter != null }
+    var found = -1
+    for ((index, entry) in entries.withIndex()) {
+        val reached = if (byChapter) {
+            val target = entry.chapter ?: continue
+            target <= chapter
+        } else {
+            val target = entry.page ?: continue
+            page != null && target <= page
+        }
+        if (reached) found = index else if (found >= 0) break
+    }
+    return found
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TocSheet(entries: List<OutlineEntry>, onPick: (OutlineEntry) -> Unit, onDismiss: () -> Unit) {
+fun TocSheet(
+    entries: List<OutlineEntry>,
+    onPick: (OutlineEntry) -> Unit,
+    onDismiss: () -> Unit,
+    /** Index of the section the reader is in, so the list opens at it and marks it. */
+    currentIndex: Int = -1,
+) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -51,11 +85,22 @@ fun TocSheet(entries: List<OutlineEntry>, onPick: (OutlineEntry) -> Unit, onDism
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(bottom = 24.dp),
+                state = rememberLazyListState(
+                    // Open the list where the reader is, not at the cover.
+                    initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0),
+                ),
             ) {
-                items(entries) { entry ->
+                itemsIndexed(entries) { index, entry ->
+                    val isCurrent = index == currentIndex
                     ListItem(
                         headlineContent = {
-                            Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                entry.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else null,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                            )
                         },
                         supportingContent = { Text(outlineLocation(entry)) },
                         modifier = Modifier

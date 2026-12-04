@@ -198,6 +198,18 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### 阅读器：字体选择、目录当前位置（2026-12-04）
+
+| 能力 | 做法 |
+| --- | --- |
+| 字体 | `EpubSettings.fontFamily`（`ReaderFontFamily.SERIF/SANS_SERIF/MONOSPACE`，null = 原书字体）；面板四档「原书 / 衬线 / 无衬线 / 等宽」，写 `readerFontFamily` |
+| 目录定位 | `currentOutlineIndex(entries, chapter, page)` 纯函数：把「当前所在的小节」算成 outline 里**起始位置 ≤ 当前位置的最后一个条目**；目录打开时滚到该项附近并用主色 + 半粗标出 |
+
+实测（模拟器）：`summer` 第 2 章打开目录 → 「Imprint / 第 2 章」高亮为主色，与标题栏「第 2 / 22 章」一致；
+切到「无衬线」→ 正文换成无衬线体、仍停在第 2 章，`settings.json` 写入 `readerFontFamily=sans`。
+
+单测：`OutlinePositionTest` 4 项（节内/边界/EPUB 章节/无位置条目）、字体偏好 1 项，合计 155 项。
+
 ### 书架：搜索与排序（2026-12-04）
 
 书一多，「最近阅读」这一种顺序就不够用了：

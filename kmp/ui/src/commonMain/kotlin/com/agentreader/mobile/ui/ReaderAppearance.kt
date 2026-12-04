@@ -3,8 +3,23 @@ package com.agentreader.mobile.ui
 import com.agentreader.mobile.sync.HlcClock
 import com.agentreader.mobile.sync.SettingsFile
 import io.github.yuroyami.kitepdf.core.render.ReaderImages
+import io.github.yuroyami.kitepdf.epub.ReaderFontFamily
 import io.github.yuroyami.kitepdf.core.render.ReaderTheme
 import io.github.yuroyami.kitepdf.core.render.RgbColor
+
+/** Reflow typeface; `null` keeps the publisher's fonts. */
+enum class ReaderFontChoice(val id: String, val label: String, val family: ReaderFontFamily?) {
+    Publisher("publisher", "原书", null),
+    Serif("serif", "衬线", ReaderFontFamily.SERIF),
+    Sans("sans", "无衬线", ReaderFontFamily.SANS_SERIF),
+    Mono("mono", "等宽", ReaderFontFamily.MONOSPACE),
+    ;
+
+    companion object {
+        fun fromId(id: String?): ReaderFontChoice =
+            entries.firstOrNull { it.id == id?.lowercase() } ?: Publisher
+    }
+}
 
 /** How the page is painted. Kept to the three choices the desktop app offers. */
 enum class ReaderAppearanceTheme(val id: String, val label: String) {
@@ -51,6 +66,8 @@ data class ReaderAppearance(
     val fontScale: Float = 1f,
     /** Multiplies every line's height; 1.0 is as authored. Reflow only. */
     val lineHeight: Float = 1.0f,
+    /** Reflow typeface; ignored by fixed-layout PDFs. */
+    val font: ReaderFontChoice = ReaderFontChoice.Publisher,
 ) {
     /** Point size handed to KitePDF; 12 pt is the library's own default. */
     val epubFontSize: Double get() = 12.0 * fontScale.coerceIn(0.75f, 2.0f)
@@ -90,6 +107,7 @@ object ReaderAppearancePreference {
     private const val THEME_KEY = "readerTheme"
     private const val FONT_SCALE_KEY = "readerFontScale"
     private const val LINE_HEIGHT_KEY = "readerLineHeight"
+    private const val FONT_KEY = "readerFontFamily"
 
     /** The four line heights the sheet offers; KitePDF wants a multiplier, not points. */
     val LINE_HEIGHTS: List<Float> = listOf(1.0f, 1.2f, 1.4f, 1.6f)
@@ -104,6 +122,7 @@ object ReaderAppearancePreference {
             theme = ReaderAppearanceTheme.fromId(values[THEME_KEY]),
             fontScale = values[FONT_SCALE_KEY]?.toFloatOrNull()?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f,
             lineHeight = values[LINE_HEIGHT_KEY]?.toFloatOrNull()?.coerceIn(1.0f, 2.0f) ?: 1.0f,
+            font = ReaderFontChoice.fromId(values[FONT_KEY]),
         )
     }
 
@@ -112,6 +131,7 @@ object ReaderAppearancePreference {
         values[THEME_KEY] = appearance.theme.id
         values[FONT_SCALE_KEY] = (kotlin.math.round(appearance.fontScale.coerceIn(MIN_SCALE, MAX_SCALE) * 100) / 100).toString()
         values[LINE_HEIGHT_KEY] = (kotlin.math.round(appearance.lineHeight.coerceIn(1.0f, 2.0f) * 10) / 10).toString()
+        values[FONT_KEY] = appearance.font.id
         settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
     }
 }

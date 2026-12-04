@@ -249,6 +249,8 @@ class DocumentEngine(val library: Library) {
     data class EpubTypography(
         val fontSize: Double? = null,
         val lineHeightScale: Double? = null,
+        /** Null keeps the publisher's fonts. */
+        val fontFamily: io.github.yuroyami.kitepdf.epub.ReaderFontFamily? = null,
         val textColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
         val backgroundColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
     )
@@ -276,6 +278,7 @@ class DocumentEngine(val library: Library) {
                     kite.settings.copy(
                         fontSize = typography.fontSize ?: kite.settings.fontSize,
                         lineHeightScale = typography.lineHeightScale ?: kite.settings.lineHeightScale,
+                        fontFamily = typography.fontFamily ?: kite.settings.fontFamily,
                         textColor = typography.textColor ?: kite.settings.textColor,
                         backgroundColor = typography.backgroundColor ?: kite.settings.backgroundColor,
                     ),

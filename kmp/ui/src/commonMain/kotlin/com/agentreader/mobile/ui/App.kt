@@ -141,6 +141,7 @@ fun AgentReaderApp(
                     state.typography = DocumentEngine.EpubTypography(
                         fontSize = look.epubFontSize,
                         lineHeightScale = look.lineHeight.toDouble(),
+                        fontFamily = look.font.family,
                         textColor = ReaderAppearanceColors.textColor(look.theme),
                     )
                 }
@@ -793,6 +794,11 @@ private fun ReaderScreen(
     when (panel) {
         ReaderPanel.Toc -> TocSheet(
             entries = remember(doc.meta.id) { doc.outline() },
+            currentIndex = currentOutlineIndex(
+                entries = remember(doc.meta.id) { doc.outline() },
+                chapter = if (doc.isEpub) view.currentLocation.chapter else null,
+                page = if (doc.isEpub) null else view.currentPage + 1,
+            ),
             onPick = { entry ->
                 panel = ReaderPanel.None
                 scope.launch { scrollToOutline(view, entry) }
@@ -837,6 +843,7 @@ private fun ReaderScreen(
                 state.typography = DocumentEngine.EpubTypography(
                     fontSize = next.epubFontSize,
                     lineHeightScale = next.lineHeight.toDouble(),
+                    fontFamily = next.font.family,
                     textColor = ReaderAppearanceColors.textColor(next.theme),
                     backgroundColor = null,
                 )
