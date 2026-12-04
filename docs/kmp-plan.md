@@ -699,3 +699,4 @@ M0 ── M1 ── M2
 | 2026-12-04 | **阅读器缩放**：打开 `KiteZoomSpec`（双指/双击/拖动，0.5–6×），⋮ 菜单加放大/缩小/重置（带当前百分比），副标题显示比例。模拟器实测 125% 生效。缩放比例暂不持久化；EPUB 字号/主题受限于 `KiteDocViewState.viewerTheme` 为 internal，待评估。 |
 | 2026-12-04 | **阅读器主题与 EPUB 字号**：接入 `KiteDocViewColors.theme`（白纸/护眼/夜间）与 `EpubSettings.fontSize`（`DocumentEngine.open(…, typography)` + `EpubDocument.withSettings` 重排）；⋮「显示…」面板提供三主题与 `A-/A+`（80–180%），写入 `settings.json` 并同步；改字号后按 `reading.json` 位置重开。模拟器实测夜间+120% 生效且重启后保持。修 `Color(0xFFFFFF)` 全透明的坑（颜色常量必须带 alpha）。ui 新增 7 项单测，合计 140 项。 |
 | 2026-12-04 | **阅读器主题补齐 PDF + 行距**：主题改为 PDF/EPUB 都传（此前 PDF 传 null，夜间成了「深底黑字」），非白纸主题用 `withImages(LineArt)` 让扫描件/文字图片也变浅；新增行距 1.0/1.2/1.4/1.6（`EpubSettings.lineHeightScale`，存 `readerLineHeight`）。模拟器实测 PDF 夜间可读、行距 1.4× 生效。ui 单测 +2，合计 142 项。 |
+| 2026-12-04 | **书架搜索与排序**：顶栏搜索（按显示标题 + 原始文件名双匹配、空态提示）与四档排序（最近阅读/书名/导入时间/文件大小，`shelfSort` 落盘并同步）；「最近阅读」改为 `max(阅读时间, 导入时间)`，刚导入的书不会沉底。纯函数 `ShelfList` + 8 项单测，合计 150 项。 |

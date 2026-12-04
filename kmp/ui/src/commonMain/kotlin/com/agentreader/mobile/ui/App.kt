@@ -26,7 +26,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -162,6 +165,7 @@ fun AgentReaderApp(
                         onPickFile = onPickFile,
                         hasSettings = syncController != null && aiSettings != null,
                         onOpenSettings = { showSync = true },
+                        shelfSettings = appearanceSettings,
                     )
                 } else {
                     ReaderScreen(
@@ -206,16 +210,59 @@ private fun ShelfScreen(
     onPickFile: () -> Unit,
     hasSettings: Boolean,
     onOpenSettings: () -> Unit,
+    shelfSettings: com.agentreader.mobile.sync.SettingsFile?,
 ) {
     val scope = rememberCoroutineScope()
     val covers = remember(state.engine) { CoverCache(state.engine, scope) }
     var pendingDelete by remember { mutableStateOf<DocMeta?>(null) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(shelfSettings?.let { ShelfPreference.read(it) } ?: ShelfSort.Recent) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    val visible = remember(state.docs, query, sort) { ShelfList.apply(state.docs, query, sort) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("AgentReader") },
+                title = {
+                    if (query.isNotEmpty() || searching) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("搜索书名") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        // Four actions share this bar; a long title would wrap and push them off.
+                        Text("AgentReader", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = {
+                    if (query.isNotEmpty() || searching) {
+                        TextButton(onClick = { searching = false; query = "" }) { Text("取消") }
+                    }
+                },
                 actions = {
+                    if (query.isEmpty() && !searching) {
+                        TextButton(onClick = { searching = true }) { Text("搜索") }
+                    }
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text("排序") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            for (option in ShelfSort.entries) {
+                                DropdownMenuItem(
+                                    // The check mark says which order is active without a second label.
+                                    text = { Text(if (option == sort) "✓ ${option.label}" else option.label) },
+                                    onClick = {
+                                        sortMenu = false
+                                        sort = option
+                                        shelfSettings?.let { ShelfPreference.write(it, option) }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (hasSettings) TextButton(onClick = onOpenSettings) { Text("设置") }
                     TextButton(onClick = onPickFile) { Text("导入") }
                 },
@@ -224,6 +271,10 @@ private fun ShelfScreen(
     ) { padding ->
         if (state.docs.isEmpty()) {
             EmptyShelf(Modifier.padding(padding), onPickFile)
+        } else if (visible.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("没有书名包含「$query」的书")
+            }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 128.dp),
@@ -232,7 +283,7 @@ private fun ShelfScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(state.docs, key = { it.id }) { meta ->
+                items(visible, key = { it.id }) { meta ->
                     val cloudOnly = !state.engine.library.hasOriginal(meta.id)
                     DocCell(
                         meta = meta,

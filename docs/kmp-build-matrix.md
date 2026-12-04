@@ -198,6 +198,24 @@ EPUB 划词高亮会把选区编码成 `KiteTextRange`（`kiterange:1;…`）存
 Android debug APK（含产物上传）、macOS 上 iOS framework + Swift typecheck。
 **本机无法执行 GitHub Actions，三条流水线只能算「按本地已通过的同一组命令写好」，首次 push 后需看结果。**
 
+### 书架：搜索与排序（2026-12-04）
+
+书一多，「最近阅读」这一种顺序就不够用了：
+
+| 能力 | 做法 |
+| --- | --- |
+| 搜索 | 顶栏「搜索」把标题位换成输入框，按**显示标题**与**原始文件名**双匹配（`paper` 与 `.pdf` 都能命中），无结果时给出明确的空态文案 |
+| 排序 | 「排序」菜单四档：最近阅读 / 书名 / 导入时间 / 文件大小，当前项带 ✓；顺序写 `settings.json` 的 `shelfSort` 并参与同步 |
+| 最近阅读的定义 | 取 `max(positionUpdatedAt, importedAt)` —— **刚导入的书也算「新」**，否则新书会沉到底部，用户第一眼看不到 |
+
+纯函数 `ShelfList.apply(docs, query, sort)`，8 项单测覆盖四种顺序、大小写、双字段匹配、空结果与偏好往返。
+
+实测（模拟器）：搜索「sum」只剩 `summer`；切到「书名」后顺序变成 paper2 → summer → 《巴菲特…》→ 三国志集解，
+`settings.json` 写入 `shelfSort=title`。
+
+顶栏坑：加上「搜索 / 排序」后四个动作挤在一行，标题被挤成「AgentReade\nr」。改成标题单行省略、
+排序按钮只显示「排序」（当前项在菜单里用 ✓ 表示）。
+
 ### 阅读器：PDF 夜间、行距（2026-12-04）
 
 上一轮的主题只对 EPUB 传了 `theme`，PDF 传 `null` —— 结果 PDF 在夜间模式下是「深色底 + 原样黑字」，
