@@ -23,6 +23,57 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 移动端一套（手机与平板共用，按宽度自适应）、桌面端一套，另有与现状的差异清单、
 设计令牌到 Compose 的映射和组件清单。原型不参与构建。
 
+### 三套界面由宿主决定，不由窗口宽度决定
+
+原型里手机和平板是同一个文件、按宽度自适应，桌面是另一个窗口——所以「窗口宽度」单独说不清该画哪一套：
+一个拉窄了的 macOS 窗口还是桌面窗口，一台 1024dp 的 iPad 也还是平板。KMP 里的规则写在
+[`ArDevicePolicy`](ui/src/commonMain/kotlin/com/agentreader/mobile/ui/ArTheme.kt)：
+
+| 宿主 | `devicePolicy` | 结果 |
+| --- | --- | --- |
+| Android / iOS | `ArDevicePolicy.Mobile`（默认） | < 600dp 手机，≥ 600dp 平板；永远不会出现桌面外壳 |
+| macOS / Windows / Linux | `ArDevicePolicy.Desktop` | 永远是桌面外壳，窗口再窄也不降级（最小窗口 1000×640，AI 右栏在 < 1180dp 时默认收起） |
+| 截图 / 测试 | `ArDevicePolicy.Width` 或 `Fixed(...)` | 按宽度三选一，或强制某一套 |
+
+定义处：[`ArTheme.kt`](ui/src/commonMain/kotlin/com/agentreader/mobile/ui/ArTheme.kt) 的 `ArDevicePolicy`
+与 `AgentReaderApp(devicePolicy = ...)`。截图时用 `--device` 指定，别让宽度和密度猜：
+
+```bash
+./gradlew :app-desktop:run --args="--render shot.png --doc 0 --device desktop --width 2560 --height 1750 --density 2"
+# 输出会打印 device=/layout=/window=…dp；--device phone|tablet|desktop|width
+```
+
+## 书库在哪
+
+桌面版默认读写 Electron 版的 `{userData}`，两版共用一份书库（标注、进度、朗读缓存也在里面）：
+
+| 系统 | 目录 |
+| --- | --- |
+| macOS | `~/Library/Application Support/AgentReader/` |
+| Windows | `%APPDATA%\AgentReader\` |
+| Linux | `~/.config/AgentReader/`（或 `$XDG_CONFIG_HOME`） |
+
+`AGENTREADER_DATA_DIR=/path/to/data` 覆盖它，并且**永远不会被二次改道**。**不是当前工作目录**：打包成 `.app`
+后 CWD 是 `/`，把书库放在仓库里也会被 `git clean` 清掉。
+
+默认目录不可写时（锁定卷、沙盒 shell、受管 Mac），桌面版会自己按顺序退让，保证还能保存：
+
+| 顺序 | 目录 | 说明 |
+| --- | --- | --- |
+| 1 | `AGENTREADER_DATA_DIR` | 显式指定，只读也只提示，不改道 |
+| 2 | `{userData}` | 和 Electron 版共用，正常情况 |
+| 3 | `<当前目录>/.run-data/` | 本次运行的本地目录；首次会**复制一份书库**过去，原书库不动 |
+| 4 | 系统临时目录 | 最后保底，横幅会提醒重启后可能被清理 |
+
+`./run.sh` 也会先探一次真实书库，不能写就把 `AGENTREADER_DATA_DIR` 指向 `kmp/.run-data/`；两者都用同一个目录名，
+且都在 `.gitignore` 里。启动第一行会打印 `书库：<实际用到的目录>`，落在 3 或 4 时应用底部还会有一条横幅说明原因。
+
+**换目录不用碰环境变量**：设置 → 本机书库 → 数据目录，能看到当前路径（等宽字体、可选中复制）、可写/只读状态、
+以及这个目录是怎么来的；点「更改位置…」选一个新文件夹，会写进宿主自己的偏好文件
+（`{userData}/host.properties`，不可写时退到 `~/.agentreader/host.properties`，和书库无关，所以坏掉的书库也能逃出去），
+然后「立即重启」即可生效。`AGENTREADER_DATA_DIR` 存在时优先级最高，那时界面里的更改按钮会禁用并说明原因。
+决策背景见 [`docs/kmp-plan.md`](../docs/kmp-plan.md) 的「数据策略」。
+
 ## 一键运行
 
 ```bash

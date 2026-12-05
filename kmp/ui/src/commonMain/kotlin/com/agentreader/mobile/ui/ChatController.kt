@@ -91,6 +91,12 @@ class ChatController(
         }
     }
 
+    /** Opens a conversation chosen elsewhere (the library-wide 对话 tab). */
+    fun selectById(id: String) {
+        conversations = store.list(docId)
+        conversations.firstOrNull { it.id == id }?.let(::select)
+    }
+
     fun newConversation() {
         val meta = store.create(docId, "新对话")
         conversations = store.list(docId)

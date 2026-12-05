@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":secrets"))
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutines.swing)
+    testImplementation(kotlin("test"))
 }
 
 compose.desktop {

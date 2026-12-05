@@ -47,10 +47,14 @@ import com.agentreader.mobile.sync.SyncStore
 import com.agentreader.mobile.tts.CommandLineTtsEngine
 import com.agentreader.mobile.ui.AgentReaderApp
 import com.agentreader.mobile.ui.AiSettingsController
+import com.agentreader.mobile.ui.DataDirectoryInfo
+import com.agentreader.mobile.ui.ArDevicePolicy
+import com.agentreader.mobile.ui.ArWidth
 import com.agentreader.mobile.ui.ReaderAppState
 import com.agentreader.mobile.ui.SyncController
 import com.agentreader.mobile.ui.SyncUiState
 import com.agentreader.mobile.ui.rememberReaderAppState
+import com.agentreader.mobile.ui.resolve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,9 +73,16 @@ import kotlin.system.exitProcess
  * Compose for Desktop host (M5). It reads and writes the very same `library/`, `settings.json`
  * and `sync/` files as the Electron build, so both can run against one installation.
  */
+/** Flags that run without a window: they must not relocate the library behind the user's back. */
+private val HEADLESS_FLAGS = listOf("--speak-check", "--sync-once", "--fetch", "--render", SELF_CHECK)
+
 fun main(args: Array<String>) {
-    val dataDir = dataDir()
-    warnIfReadOnly(dataDir)
+    val headless = args.any { it in HEADLESS_FLAGS }
+    val stored = if (headless) null else HostConfig.read()
+    val choice = if (headless) DataDirectory(dataDir()) else chooseDataDirectory(chosen = stored)
+    val dataDir = choice.path
+    System.err.println("[AgentReader] 书库：$dataDir")
+    choice.notice?.let { System.err.println("[AgentReader] $it") }
     if (args.contains("--speak-check")) {
         exitProcess(speakCheck())
     }
@@ -97,6 +108,12 @@ fun main(args: Array<String>) {
                 layout = option("--layout"),
                 panel = option("--panel"),
                 pages = option("--pages")?.toIntOrNull(),
+                width = option("--width")?.toIntOrNull() ?: 1000,
+                height = option("--height")?.toIntOrNull() ?: 1400,
+                density = option("--density")?.toFloatOrNull() ?: 2f,
+                device = option("--device"),
+                tab = option("--tab"),
+                settingsPage = option("--settings"),
             ),
         )
     }
@@ -150,6 +167,7 @@ fun main(args: Array<String>) {
     application {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 880.dp))
         val state = rememberReaderAppState(engine)
+        LaunchedEffect(choice) { choice.notice?.let(state::reportError) }
         val scope = rememberCoroutineScope()
         val commands = remember { ReaderCommands() }
         val rememberedLayout = remember { ReaderLayoutPreference.read(settingsFile) }
@@ -224,10 +242,52 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = handleKey,
         ) {
             LaunchedEffect(window) { installDropTarget(window) }
+            // The desktop layout is pinned (see ArDevicePolicy.Desktop), so the window only needs a
+            // floor that keeps three columns usable; it is never narrow enough to become a tablet.
+            LaunchedEffect(window) { window.minimumSize = java.awt.Dimension(1000, 640) }
             LaunchedEffect(openPath) {
                 val file = openPath?.let { runCatching { File(it) }.getOrNull() } ?: return@LaunchedEffect
                 if (file.isFile) state.importPath(file.name, file.absolutePath)
             }
+
+        var pendingDataDir by remember { mutableStateOf<Path?>(null) }
+        var dataDirError by remember { mutableStateOf<String?>(null) }
+
+        val dataDirFromEnvironment = !System.getenv("AGENTREADER_DATA_DIR").isNullOrBlank()
+        val dataDirectoryInfo = remember(dataDir, stored) {
+            DataDirectoryInfo(
+                path = dataDir.toAbsolutePath().normalize().toString(),
+                writable = isWritableDirectory(dataDir),
+                source = when {
+                    dataDirFromEnvironment -> "环境变量 AGENTREADER_DATA_DIR"
+                    stored != null && stored.normalize() == dataDir.normalize() -> "你在设置里选的"
+                    dataDir.normalize() == platformDataDir().normalize() -> "默认位置，与 Electron 版共用"
+                    else -> "默认位置不可写，已退让到这里"
+                },
+                note = choice.notice,
+                changeable = !dataDirFromEnvironment,
+                customised = stored != null,
+            )
+        }
+
+        val pickDataDirectory: () -> Unit = {
+            scope.launch {
+                val picked = chooseDirectory(window, platformDataDir())
+                when {
+                    picked == null -> Unit // cancelled
+                    HostConfig.write(picked) -> pendingDataDir = picked
+                    else -> dataDirError = "没能记住这次选择（偏好文件写不进去），目录没有切换。"
+                }
+            }
+        }
+
+        val resetDataDirectory: () -> Unit = {
+            if (HostConfig.write(null)) {
+                pendingDataDir = platformDataDir()
+            } else {
+                dataDirError = "没能清除已选目录（偏好文件写不进去）。"
+            }
+        }
 
             MenuBar {
                 Menu("文件", mnemonic = 'F') {
@@ -289,7 +349,9 @@ fun main(args: Array<String>) {
                 initialLayout = rememberedLayout.toKiteLayout(),
                 commands = commands,
                 onLayoutChanged = { mode ->
-                    ReaderLayoutPreference.write(settingsFile, mode)
+                    if (!ReaderLayoutPreference.write(settingsFile, mode)) {
+                        settingsFile.lastWriteError?.let { state.reportError("翻页方式没能保存：$it") }
+                    }
                 },
                 ttsEngineFactory = { CommandLineTtsEngine() },
                 ttsExtraEngines = {
@@ -317,6 +379,11 @@ fun main(args: Array<String>) {
                 appearanceSettings = settingsFile,
                 onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
+                devicePolicy = ArDevicePolicy.Desktop,
+                dataDirectory = dataDirectoryInfo,
+                onChangeDataDirectory = pickDataDirectory,
+                onResetDataDirectory = resetDataDirectory,
+                onRevealDataDirectory = { revealDirectory(dataDir) },
             )
 
             if (aboutOpen) {
@@ -345,6 +412,42 @@ fun main(args: Array<String>) {
                     confirmButton = { TextButton(onClick = { dropError = null }) { Text("好") } },
                 )
             }
+
+            dataDirError?.let { message ->
+                AlertDialog(
+                    onDismissRequest = { dataDirError = null },
+                    title = { Text("书库目录") },
+                    text = { Text(message) },
+                    confirmButton = { TextButton(onClick = { dataDirError = null }) { Text("好") } },
+                )
+            }
+
+            pendingDataDir?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { pendingDataDir = null },
+                    title = { Text("切换书库目录") },
+                    text = {
+                        Text(
+                            "下次启动使用：\n$target\n\n" +
+                                "那里还没有 library/ 的话，书架一开始是空的；旧书库不会被删除，随时可以切回来。" +
+                                "设置、标注、进度和同步状态都在各自的书库里，所以切换后看到的是那个目录的内容。",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                pendingDataDir = null
+                                if (!relaunchApp()) {
+                                    dataDirError = "自动重启没成功，请手动退出应用再打开，新目录就会生效。"
+                                }
+                            },
+                        ) { Text("立即重启") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingDataDir = null }) { Text("稍后") }
+                    },
+                )
+            }
         }
     }
 }
@@ -360,7 +463,31 @@ private fun renderToPng(
     layout: String? = null,
     panel: String? = null,
     pages: Int? = null,
+    width: Int = 1000,
+    height: Int = 1400,
+    density: Float = 2f,
+    device: String? = null,
+    tab: String? = null,
+    settingsPage: String? = null,
 ): Int {
+    // The harness draws the same composable as the window, so the device class has to be given
+    // rather than inferred: `--width 2560 --density 2` is a 1280dp desktop window, while
+    // `--width 1280 --density 2` is a 640dp tablet. Naming the device removes the guesswork.
+    val policy = when (device?.lowercase()) {
+        null, "", "width", "auto" -> ArDevicePolicy.Width
+        "phone", "mobile" -> ArDevicePolicy.Fixed(ArWidth.Phone)
+        "tablet", "pad" -> ArDevicePolicy.Fixed(ArWidth.Tablet)
+        "desktop" -> ArDevicePolicy.Desktop
+        else -> {
+            println("未知的 --device $device（可选 phone / tablet / desktop / width）")
+            return 2
+        }
+    }
+    val windowWidthDp = width / density
+    println(
+        "device=$device layout=${policy.resolve(windowWidthDp.dp)} " +
+            "window=${windowWidthDp.toInt()}x${(height / density).toInt()}dp (${width}x$height px @ ${density}x)",
+    )
     val library = Library(dataDir.resolve("library").toString())
     val engine = DocumentEngine(library)
     val settings = SettingsFile(
@@ -380,7 +507,7 @@ private fun renderToPng(
     // The harness drives the same command bus the menu bar and keyboard use, so a screenshot here
     // also proves the commands reach the reader.
     val commands = ReaderCommands()
-    val scene = ImageComposeScene(width = 1000, height = 1400, density = Density(2f)) {
+    val scene = ImageComposeScene(width = width, height = height, density = Density(density)) {
         MaterialTheme {
             AgentReaderApp(
                 state = state,
@@ -389,6 +516,24 @@ private fun renderToPng(
                 initialLayout = ReaderLayoutPreference.read(settings).toKiteLayout(),
                 commands = commands,
                 onPickFile = {},
+                appearanceSettings = settings,
+                devicePolicy = policy,
+                initialTab = tab,
+                initialSettingsPage = settingsPage,
+                // Shown so screenshots of 设置 → 本机书库 include the storage card.
+                dataDirectory = DataDirectoryInfo(
+                    path = dataDir.toAbsolutePath().normalize().toString(),
+                    writable = isWritableDirectory(dataDir),
+                    source = "默认位置，与 Electron 版共用",
+                    changeable = true,
+                    customised = false,
+                ),
+                // The harness is a host too, so it exercises the real persistence path: with a
+                // read-only data directory this used to throw on the composition thread.
+                onLayoutChanged = { mode -> ReaderLayoutPreference.write(settings, mode) },
+                onChangeDataDirectory = {},
+                onResetDataDirectory = {},
+                onRevealDataDirectory = {},
             )
         }
     }
@@ -575,37 +720,128 @@ private fun selfCheck(dataDir: Path): Int {
     return if (failures == 0) 0 else 1
 }
 
+/** The directory this run ended up using, plus something to tell the user when it is not the usual one. */
+internal data class DataDirectory(val path: Path, val notice: String? = null)
+
 /**
- * Says why saving will fail, instead of leaving the user with an error banner later.
+ * Picks where this run keeps its library, so a read-only default never leaves the app unable to save.
  *
- * The app still starts: reading a library never needs write access, and refusing to open a book
- * because progress cannot be saved would be worse than the failure it prevents.
+ * 1. `AGENTREADER_DATA_DIR` — an explicit choice is honoured, never relocated.
+ * 2. The shared Electron `{userData}` (see [dataDir]).
+ * 3. `.run-data/` next to where the app was started — the same place `run.sh` uses.
+ * 4. The system temp directory, as the last resort on a machine where nothing else is writable.
+ *
+ * Moving to 3 or 4 seeds the new directory with a copy of the books, so the shelf is not empty on
+ * the first launch there; the copy is the working set and the original library is left untouched.
  */
-private fun warnIfReadOnly(dataDir: Path) {
-    val probe = dataDir.resolve(".write-probe")
-    val writable = runCatching {
-        java.nio.file.Files.createDirectories(dataDir)
-        java.nio.file.Files.write(probe, ByteArray(0))
-        java.nio.file.Files.deleteIfExists(probe)
-        true
-    }.getOrDefault(false)
-    if (!writable) {
-        System.err.println(
-            "\n[AgentReader] 书库目录不可写：$dataDir\n" +
-                "  书能打开、能读，但进度/标注/设置保存会失败。\n" +
-                "  指定一个可写目录即可：AGENTREADER_DATA_DIR=/path/to/data 再启动；\n" +
-                "  或者直接跑 ./run.sh（它会自动挑一个可写目录）。\n",
+internal fun chooseDataDirectory(
+    explicit: Path? = System.getenv("AGENTREADER_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) },
+    /** The directory picked in 设置 → 本机书库, kept in the host's own preference file. */
+    chosen: Path? = null,
+    primary: Path = platformDataDir(),
+    runtimeLocal: Path = Paths.get("").toAbsolutePath().resolve(".run-data"),
+    temp: Path = Paths.get(System.getProperty("java.io.tmpdir") ?: ".", "agentreader-data"),
+): DataDirectory {
+    if (explicit != null) {
+        return DataDirectory(explicit, if (isWritableDirectory(explicit)) null else readOnlyMessage(explicit))
+    }
+    // A directory the user picked by hand is normal operation, not a fallback: no copy, no banner.
+    if (chosen != null && isWritableDirectory(chosen)) return DataDirectory(chosen)
+
+    // A stored choice can stop working (unplugged drive, removed permission). The default location
+    // is a better landing spot than a fresh local copy, and the notice says what happened.
+    if (isWritableDirectory(primary)) {
+        return DataDirectory(
+            primary,
+            chosen?.let { "你选的书库 $it 现在不可写，本次先用默认位置 $primary。" },
         )
     }
+
+    val fallback = sequenceOf(runtimeLocal, temp).firstOrNull { isWritableDirectory(it) }
+        // Nothing writable anywhere: stay where the user expects the library and say so.
+        ?: return DataDirectory(chosen ?: primary, readOnlyMessage(chosen ?: primary))
+    val seeded = seedFrom(chosen ?: primary, fallback)
+    val notice = buildString {
+        if (chosen != null) {
+            append("你选的书库 $chosen 现在不可写，本次先改用 $fallback。")
+        } else {
+            append("默认书库 $primary 不可写，本次改用 $fallback。")
+        }
+        when {
+            seeded -> append("已复制一份书库过去，改动不会影响原书库。")
+            fallback == temp -> append("这是系统临时目录，重启后可能被清理，重要内容记得导出。")
+            else -> append("那里还没有书库，导入的书会存在这个目录。")
+        }
+    }
+    return DataDirectory(fallback, notice)
 }
+
+/** Creates [dir] and really writes into it: mode bits alone lie on sandboxed macOS and read-only volumes. */
+internal fun isWritableDirectory(dir: Path): Boolean = runCatching {
+    java.nio.file.Files.createDirectories(dir)
+    val probe = java.nio.file.Files.createTempFile(dir, ".write-probe", "")
+    java.nio.file.Files.deleteIfExists(probe)
+    true
+}.getOrDefault(false)
+
+/**
+ * Copies `library/` (and the two settings files) from [from] to [to] once. Returns false when there
+ * was nothing to copy or the target already has a library — never overwrites an existing shelf.
+ */
+internal fun seedFrom(from: Path, to: Path): Boolean {
+    val source = from.resolve("library")
+    val target = to.resolve("library")
+    if (java.nio.file.Files.exists(target)) return false
+    if (!java.nio.file.Files.isDirectory(source)) return false
+    return runCatching {
+        java.nio.file.Files.createDirectories(target)
+        java.nio.file.Files.walk(source).use { paths ->
+            paths.forEach { path ->
+                val destination = target.resolve(source.relativize(path).toString())
+                if (java.nio.file.Files.isDirectory(path)) {
+                    java.nio.file.Files.createDirectories(destination)
+                } else {
+                    java.nio.file.Files.copy(
+                        path,
+                        destination,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            }
+        }
+        for (name in listOf("settings.json", "settings-stamps.json")) {
+            val file = from.resolve(name)
+            if (java.nio.file.Files.isRegularFile(file)) {
+                java.nio.file.Files.copy(
+                    file,
+                    to.resolve(name),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        }
+        true
+    }.getOrDefault(false)
+}
+
+private fun readOnlyMessage(dataDir: Path): String =
+    "书库目录不可写：$dataDir\n" +
+        "书能打开、能读，但进度、标注和设置都不会保存。\n" +
+        "换一个可写目录：AGENTREADER_DATA_DIR=/path/to/data ./run.sh，或直接跑 ./run.sh。"
 
 /**
  * `{userData}` — the same directory the Electron build uses, so the shelf is shared:
  * macOS `~/Library/Application Support/AgentReader`, Windows `%APPDATA%\AgentReader`,
  * Linux `~/.config/AgentReader`. `AGENTREADER_DATA_DIR` overrides it for tests.
  */
-fun dataDir(): Path {
-    System.getenv("AGENTREADER_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { return Paths.get(it) }
+fun dataDir(): Path =
+    System.getenv("AGENTREADER_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
+        ?: platformDataDir()
+
+/**
+ * The platform's shared Electron location, ignoring `AGENTREADER_DATA_DIR`. Used by the host's own
+ * preference file, which has to live somewhere stable even when that variable points elsewhere.
+ */
+fun platformDataDir(): Path {
     // `HOME` before `user.home`: the dev harness sets AGENTREADER_DEV_HOME (which becomes
     // -Duser.home) only to redirect Skiko's cache, and the library must not move with it.
     val home = System.getenv("HOME") ?: System.getProperty("user.home") ?: "."
@@ -615,6 +851,54 @@ fun dataDir(): Path {
         os.contains("win") -> Paths.get(System.getenv("APPDATA") ?: "$home\\AppData\\Roaming", "AgentReader")
         else -> Paths.get(System.getenv("XDG_CONFIG_HOME") ?: "$home/.config", "AgentReader")
     }
+}
+
+/**
+ * Directory picker for 设置 → 本机书库. `JFileChooser` in DIRECTORIES_ONLY mode is the one folder
+ * dialog that behaves the same on macOS, Windows and Linux without shipping a native bridge.
+ */
+private fun chooseDirectory(parent: java.awt.Window?, start: Path): Path? {
+    val chooser = javax.swing.JFileChooser().apply {
+        dialogTitle = "选择书库目录"
+        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+        isAcceptAllFileFilterUsed = false
+        currentDirectory = start.toFile().takeIf { it.isDirectory } ?: Paths.get("").toFile()
+    }
+    return if (chooser.showDialog(parent, "使用这个目录") == javax.swing.JFileChooser.APPROVE_OPTION) {
+        chooser.selectedFile?.toPath()
+    } else {
+        null
+    }
+}
+
+/** Opens the data directory in the platform file manager; a no-op if the system refuses. */
+private fun revealDirectory(dir: Path) {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    val command = when {
+        os.contains("mac") -> listOf("open", dir.toString())
+        os.contains("win") -> listOf("explorer", dir.toString())
+        else -> listOf("xdg-open", dir.toString())
+    }
+    runCatching { ProcessBuilder(command).start() }
+}
+
+/**
+ * Restarts the app in place so a new library directory takes effect without the user hunting for the
+ * window and the binary they launched. Falls back to a message when the process cannot be re-executed
+ * (a launcher that does not expose its command line).
+ */
+private fun relaunchApp(): Boolean {
+    val info = ProcessHandle.current().info()
+    val command = info.command().orElse(null) ?: return false
+    val arguments = info.arguments().orElse(emptyArray()).toList()
+    val started = runCatching {
+        ProcessBuilder(listOf(command) + arguments)
+            .directory(Paths.get("").toAbsolutePath().toFile())
+            .inheritIO()
+            .start()
+    }.isSuccess
+    if (started) exitProcess(0)
+    return started
 }
 
 /** PDF/EPUB chooser; AWT's FileDialog because it is the native dialog on all three desktops. */

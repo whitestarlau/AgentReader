@@ -1,220 +1,254 @@
 package com.agentreader.mobile.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.tts.ReadAloudState
 import com.agentreader.mobile.tts.ReadAloudStatus
+import kotlin.math.abs
 
 /**
- * The read-aloud bar, shown at the bottom of the page while speaking or paused.
- *
- * It shows the sentence currently being spoken, which is how the user knows where the voice is —
- * platform voices report no timestamps, so the sentence itself is the position indicator.
+ * The compact read-aloud bar: the sentence, previous/pause/next. Tapping it opens the full player,
+ * where speed and engine policy live. This keeps five text buttons off a phone's bottom edge.
  */
 @Composable
-fun ReadAloudBar(
+fun ReadAloudMini(
     status: ReadAloudStatus,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onStop: () -> Unit,
-    onRestart: () -> Unit,
-    onPreviousSentence: (() -> Unit)? = null,
-    onNextSentence: (() -> Unit)? = null,
+    onOpen: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
+    val speaking = status.state == ReadAloudState.Speaking
+    val transition = rememberInfiniteTransition(label = "tts-wave")
+    val bar1 by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(720, delayMillis = 0), RepeatMode.Reverse),
+        label = "wave-1",
+    )
+    val bar2 by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(720, delayMillis = 150), RepeatMode.Reverse),
+        label = "wave-2",
+    )
+    val bar3 by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(720, delayMillis = 300), RepeatMode.Reverse),
+        label = "wave-3",
+    )
+
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onOpen)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = when (status.state) {
-                        ReadAloudState.Speaking -> "朗读中 ${status.index + 1}/${status.total}"
-                        ReadAloudState.Paused -> "已暂停 ${status.index + 1}/${status.total}"
-                        ReadAloudState.Idle -> "朗读"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (status.error != null) {
-                    TextButton(onClick = onStop) { Text("关闭") }
-                } else {
-                    if (onPreviousSentence != null) {
-                        TextButton(onClick = onPreviousSentence) { Text("上一句") }
-                    }
-                    if (status.state == ReadAloudState.Paused) {
-                        TextButton(onClick = onResume) { Text("继续") }
-                    } else {
-                        TextButton(onClick = onPause) { Text("暂停") }
-                    }
-                    if (onNextSentence != null) {
-                        TextButton(onClick = onNextSentence) { Text("下一句") }
-                    }
-                    TextButton(onClick = onRestart) { Text("重头") }
-                    TextButton(onClick = onStop) { Text("停止") }
-                }
-            }
-            Text(
-                text = status.text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            status.error?.let { message ->
-                Text(
-                    message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp),
+        Row(
+            Modifier.size(width = 16.dp, height = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            val heights = if (speaking) listOf(bar1, bar2, bar3) else listOf(0.4f, 0.4f, 0.4f)
+            for (height in heights) {
+                Box(
+                    Modifier
+                        .size(width = 3.dp, height = (5 + height * 11).dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
         }
+        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
+            Text(
+                when (status.state) {
+                    ReadAloudState.Speaking -> "朗读中 · ${status.index + 1}/${status.total}"
+                    ReadAloudState.Paused -> "已暂停 · ${status.index + 1}/${status.total}"
+                    ReadAloudState.Idle -> "朗读"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalArColors.current.textMuted,
+            )
+            Text(
+                status.text.ifBlank { status.error ?: "准备朗读" },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        ArIconButton(ArIcon.Previous, "上一句", onPrevious, size = 36.dp)
+        ArIconButton(
+            if (speaking) ArIcon.Pause else ArIcon.Play,
+            if (speaking) "暂停" else "继续",
+            onToggle,
+            size = 36.dp,
+        )
+        ArIconButton(ArIcon.Next, "下一句", onNext, size = 36.dp)
     }
 }
 
-/**
- * 显示: page theme and reflow font size.
- *
- * Theme applies to every document (the page is painted in the theme's colours); the font size only
- * moves reflowable books, because a PDF's type size is part of the page — zoom is the equivalent
- * there, and the sheet says so instead of offering a control that would do nothing.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The full player: sentence, progress, transport and speed. */
 @Composable
-fun DisplaySheet(
-    appearance: ReaderAppearance,
-    isReflowable: Boolean,
-    onChange: (ReaderAppearance) -> Unit,
-    onDismiss: () -> Unit,
+fun ReadAloudPlayer(
+    status: ReadAloudStatus,
+    title: String,
+    rate: Float,
+    onRateChange: (Float) -> Unit,
+    onRestart: () -> Unit,
+    onPrevious: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val speaking = status.state == ReadAloudState.Speaking
+    Column(
+        modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("页面", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (theme in ReaderAppearanceTheme.entries) {
-                    val selected = appearance.theme == theme
-                    Surface(
-                        color = Color(ReaderAppearanceColors.pageBackground(theme)),
-                        contentColor = if (theme == ReaderAppearanceTheme.Dark) Color(0xFFD6D6D6) else Color(0xFF202020),
-                        shape = MaterialTheme.shapes.small,
-                        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier.clickable { onChange(appearance.copy(theme = theme)) },
-                    ) {
-                        Text(
-                            theme.label,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(LocalArColors.current.aiContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArIconGlyph(ArIcon.Headphones, Modifier.size(24.dp), LocalArColors.current.ai)
             }
-
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text("字号", style = MaterialTheme.typography.titleSmall)
-            if (isReflowable) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = {
-                            val next = (appearance.fontScale - ReaderAppearancePreference.STEP)
-                                .coerceAtLeast(ReaderAppearancePreference.MIN_SCALE)
-                            onChange(appearance.copy(fontScale = next))
-                        },
-                    ) { Text("A-") }
-                    Text("${(appearance.fontScale * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
-                    TextButton(
-                        onClick = {
-                            val next = (appearance.fontScale + ReaderAppearancePreference.STEP)
-                                .coerceAtMost(ReaderAppearancePreference.MAX_SCALE)
-                            onChange(appearance.copy(fontScale = next))
-                        },
-                    ) { Text("A+") }
-                    TextButton(onClick = { onChange(appearance.copy(fontScale = 1f)) }) { Text("默认") }
-                }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "字号改变会重新排版，并回到原来的位置。",
+                    when (status.state) {
+                        ReadAloudState.Speaking -> "正在朗读"
+                        ReadAloudState.Paused -> "已暂停"
+                        ReadAloudState.Idle -> if (status.error != null) "朗读失败" else "准备朗读"
+                    },
                     style = MaterialTheme.typography.bodySmall,
+                    color = LocalArColors.current.textMuted,
                 )
+            }
+            ArIconButton(ArIcon.Stop, "停止朗读", onStop, tint = LocalArColors.current.danger)
+        }
 
-                Text("字体", style = MaterialTheme.typography.titleSmall)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (choice in ReaderFontChoice.entries) {
-                        val selected = appearance.font == choice
-                        Surface(
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.clickable { onChange(appearance.copy(font = choice)) },
-                        ) {
-                            Text(
-                                choice.label,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(14.dp),
+        ) {
+            Text(
+                status.text.ifBlank { status.error ?: "点播放，从这一页的第一句开始。" },
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (status.error != null) LocalArColors.current.danger else MaterialTheme.colorScheme.onSurface,
+            )
+        }
 
-                Text("行距", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (value in ReaderAppearancePreference.LINE_HEIGHTS) {
-                        val selected = kotlin.math.abs(appearance.lineHeight - value) < 0.01f
-                        Surface(
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.clickable { onChange(appearance.copy(lineHeight = value)) },
-                        ) {
-                            Text(
-                                "${value}×",
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
-            } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val fraction = if (status.total > 0) (status.index + 1f) / status.total else 0f
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+            )
+            Row(Modifier.fillMaxWidth()) {
                 Text(
-                    "PDF 的字号是页面的一部分，改不了；用 ⋮ 里的「放大 / 缩小」缩放页面。",
-                    style = MaterialTheme.typography.bodySmall,
+                    if (status.total > 0) "第 ${status.index + 1} / ${status.total} 句" else "尚未开始",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalArColors.current.textMuted,
                 )
+                Box(Modifier.weight(1f))
+                if (status.error != null) {
+                    Text(
+                        status.error.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalArColors.current.danger,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArIconButton(ArIcon.Restart, "重头朗读", onRestart, size = 46.dp)
+            ArIconButton(ArIcon.Previous, "上一句", onPrevious, size = 46.dp)
+            Box(
+                Modifier
+                    .padding(horizontal = 10.dp)
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArIconGlyph(
+                    if (speaking) ArIcon.Pause else ArIcon.Play,
+                    Modifier.size(26.dp),
+                    MaterialTheme.colorScheme.onPrimary,
+                    1.4f,
+                )
+            }
+            ArIconButton(ArIcon.Next, "下一句", onNext, size = 46.dp)
+            ArIconButton(ArIcon.Stop, "停止", onStop, size = 46.dp)
+        }
+
+        ArDivider()
+        Text("语速", style = MaterialTheme.typography.titleSmall)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (value in listOf(0.7f, 0.85f, 1.0f, 1.15f, 1.3f, 1.6f, 2.0f)) {
+                ArChip("${value}×", abs(rate - value) < 0.01f, { onRateChange(value) })
+            }
+        }
+        Text(
+            "朗读按句推进，翻页后自动接着读；引擎策略在「设置 → 朗读」里。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
     }
 }

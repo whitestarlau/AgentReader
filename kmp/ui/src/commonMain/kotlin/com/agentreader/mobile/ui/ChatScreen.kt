@@ -1,30 +1,33 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,32 +36,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-/** The chat panel: transcript, streaming text and one input row. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The AI panel: transcript, streaming text and one input row. It is a plain column so the same
+ * content can sit in a phone bottom sheet or a docked tablet sidebar — it never replaces the book.
+ */
 @Composable
-fun ChatScreen(
+fun ChatPanel(
     controller: ChatController?,
-    onBack: () -> Unit,
     initialDraft: String? = null,
     onDraftConsumed: () -> Unit = {},
     onExport: ((ChatController.ExportedFile) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    contextLabel: String? = null,
 ) {
     if (controller == null) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("AI 对话") },
-                    navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                )
-            },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("还没有配置 AI 接口：在设置里填写 baseUrl、模型与 API Key 后再来。")
-            }
-        }
+        ArEmptyState(
+            icon = ArIcon.Chat,
+            title = "还没有配置 AI 接口",
+            body = "在「设置 → AI 对话」里填写接口地址、模型与 API Key；配置后会在这里流式回答。",
+            modifier = modifier,
+        )
         return
     }
 
@@ -69,8 +72,8 @@ fun ChatScreen(
             onDraftConsumed()
         }
     }
-    var menuOpen by remember { mutableStateOf(false) }
-    var exportOpen by remember { mutableStateOf(false) }
+    var conversationMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var renameDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -80,129 +83,216 @@ fun ChatScreen(
         if (totalItems > 0) listState.scrollToItem(totalItems - 1)
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
+    Column(modifier.fillMaxSize()) {
+        // Conversation selector and the actions that are too rare for the main toolbar.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
-                        controller.active?.title?.ifEmpty { "AI 对话" } ?: "AI 对话",
+                        controller.active?.title?.ifEmpty { "对话" } ?: "对话",
+                        style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                actions = {
-                    Box {
-                        TextButton(onClick = { menuOpen = true }) { Text("会话") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            for (conversation in controller.conversations) {
-                                DropdownMenuItem(
-                                    text = { Text(conversation.title.ifEmpty { "对话" }) },
-                                    onClick = {
-                                        menuOpen = false
-                                        controller.select(conversation)
-                                    },
-                                )
-                            }
-                        }
+                    ArIconGlyph(ArIcon.ChevronDown, Modifier.size(12.dp), LocalArColors.current.textMuted)
+                }
+                // The whole pill opens the conversation list; the Box above is only visual.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clip(MaterialTheme.shapes.extraSmall)
+                        .background(androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { conversationMenu = true },
+                )
+                DropdownMenu(expanded = conversationMenu, onDismissRequest = { conversationMenu = false }) {
+                    for (conversation in controller.conversations) {
+                        DropdownMenuItem(
+                            text = { Text(conversation.title.ifEmpty { "对话" }) },
+                            onClick = {
+                                conversationMenu = false
+                                controller.select(conversation)
+                            },
+                        )
                     }
-                    Box {
-                        TextButton(onClick = { exportOpen = true }) { Text("⋮") }
-                        DropdownMenu(expanded = exportOpen, onDismissRequest = { exportOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("新建对话") },
-                                onClick = {
-                                    exportOpen = false
-                                    controller.newConversation()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("重命名对话") },
-                                onClick = {
-                                    exportOpen = false
-                                    renameDraft = controller.active?.title.orEmpty()
-                                    renameOpen = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("删除对话") },
-                                onClick = {
-                                    exportOpen = false
-                                    controller.deleteActive()
-                                },
-                            )
-                            HorizontalDivider()
-                            for (format in com.agentreader.mobile.ai.ChatExportFormat.values()) {
-                                DropdownMenuItem(
-                                    text = { Text("导出 ${format.name}") },
-                                    onClick = {
-                                        exportOpen = false
-                                        controller.export(format)?.let { file -> onExport?.invoke(file) }
-                                    },
-                                )
-                            }
-                        }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("新建对话") },
+                        onClick = {
+                            conversationMenu = false
+                            controller.newConversation()
+                        },
+                    )
+                }
+            }
+            ArIconButton(ArIcon.More, "对话操作", { moreMenu = true }, size = 34.dp)
+            Box {
+                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("重命名对话") },
+                        onClick = {
+                            moreMenu = false
+                            renameDraft = controller.active?.title.orEmpty()
+                            renameOpen = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("删除对话") },
+                        onClick = {
+                            moreMenu = false
+                            controller.deleteActive()
+                        },
+                    )
+                    HorizontalDivider()
+                    for (format in com.agentreader.mobile.ai.ChatExportFormat.entries) {
+                        DropdownMenuItem(
+                            text = { Text("导出 ${format.name}") },
+                            onClick = {
+                                moreMenu = false
+                                controller.export(format)?.let { file -> onExport?.invoke(file) }
+                            },
+                        )
                     }
-                },
+                }
+            }
+        }
+
+        if (controller.messages.isEmpty() && !controller.streaming) {
+            ChatEmpty(
+                title = "边看边问",
+                suggestions = listOf(
+                    "总结这一章",
+                    "解释当前页的一个概念",
+                    "列出作者的三个主要论点",
+                ),
+                onSuggestion = { draft = it },
             )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 items(controller.messages) { message -> MessageBubble(message) }
                 if (controller.streaming) {
                     item { StreamingBubble(controller.streamedText, controller.streamedTools.toList()) }
                 }
             }
-            controller.error?.let { message ->
-                Text(
-                    message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-            val mentionMatch = Regex("@([^@\\s]{0,24})$").find(draft)
-            if (mentionMatch != null) {
-                val items = controller.mentionItems(mentionMatch.groupValues[1])
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    for (item in items) {
-                        TextButton(onClick = {
-                            draft = draft.replaceRange(mentionMatch.range, item.token + " ")
-                        }) { Text(item.label) }
+        }
+
+        controller.error?.let { message ->
+            Text(
+                message,
+                color = LocalArColors.current.danger,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
+
+        val mentionMatch = Regex("@([^@\\s]{0,24})$").find(draft)
+        if (mentionMatch != null) {
+            val items = controller.mentionItems(mentionMatch.groupValues[1])
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (item in items) {
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(LocalArColors.current.aiContainer)
+                            .clickable {
+                                draft = draft.replaceRange(mentionMatch.range, item.token + " ")
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
+                        Text(item.label, style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
                     }
                 }
             }
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ArContextPill(ArIcon.Book, contextLabel ?: "本书")
+                ArContextPill(ArIcon.Chat, "引用与标注可用 @")
+            }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
+                Surface(
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("问这本书…") },
-                    maxLines = 4,
-                )
-                if (controller.streaming) {
-                    Button(onClick = { controller.stop() }) { Text("停止") }
-                } else {
-                    Button(
-                        onClick = {
-                            controller.send(draft)
-                            draft = ""
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Box(Modifier.heightIn(min = 40.dp, max = 110.dp).padding(horizontal = 13.dp, vertical = 10.dp)) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                "问这本书…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LocalArColors.current.textMuted,
+                            )
+                        }
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                val canSend = draft.isNotBlank() && !controller.streaming
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                controller.streaming -> LocalArColors.current.danger
+                                canSend -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                        )
+                        .clickable {
+                            if (controller.streaming) {
+                                controller.stop()
+                            } else if (draft.isNotBlank()) {
+                                controller.send(draft)
+                                draft = ""
+                            }
                         },
-                        enabled = draft.isNotBlank(),
-                    ) { Text("发送") }
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ArIconGlyph(
+                        if (controller.streaming) ArIcon.Stop else ArIcon.Play,
+                        Modifier.size(18.dp),
+                        when {
+                            controller.streaming -> androidx.compose.ui.graphics.Color.White
+                            canSend -> MaterialTheme.colorScheme.onPrimary
+                            else -> LocalArColors.current.textFaint
+                        },
+                        2.2f,
+                    )
                 }
             }
         }
@@ -212,9 +302,7 @@ fun ChatScreen(
         AlertDialog(
             onDismissRequest = { renameOpen = false },
             title = { Text("重命名对话") },
-            text = {
-                OutlinedTextField(value = renameDraft, onValueChange = { renameDraft = it }, singleLine = true)
-            },
+            text = { OutlinedTextField(value = renameDraft, onValueChange = { renameDraft = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     controller.renameActive(renameDraft)
@@ -227,25 +315,82 @@ fun ChatScreen(
 }
 
 @Composable
+private fun ArContextPill(icon: ArIcon, text: String) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ArIconGlyph(icon, Modifier.size(11.dp), LocalArColors.current.textMuted, 2.4f)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.textMuted, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ChatEmpty(title: String, suggestions: List<String>, onSuggestion: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArIconGlyph(ArIcon.Sparkle, Modifier.size(18.dp), LocalArColors.current.ai)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+        Text(
+            "回答会引用这本书的正文、目录和标注；点正文选中文字也能直接引用。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (suggestion in suggestions) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onSuggestion(suggestion) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Text(suggestion, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MessageBubble(message: UiMessage) {
     val isUser = message.role == "user"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-    ) {
-        Surface(
-            color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(0.92f),
-        ) {
-            Column(Modifier.padding(10.dp)) {
-                if (isUser) {
+    if (isUser) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(0.88f),
+            ) {
+                Column(Modifier.padding(11.dp)) {
                     Text(message.text, style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    MarkdownText(message.text)
                 }
-                for (tool in message.tools) {
-                    Text("· $tool", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ArIconGlyph(ArIcon.Sparkle, Modifier.size(13.dp), LocalArColors.current.ai, 2.1f)
+                Text("AI", style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
+            }
+            MarkdownText(message.text)
+            if (message.tools.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    for (tool in message.tools) {
+                        ToolChip(tool, running = false)
+                    }
                 }
             }
         }
@@ -254,16 +399,41 @@ private fun MessageBubble(message: UiMessage) {
 
 @Composable
 private fun StreamingBubble(text: String, tools: List<String>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(0.92f),
-        ) {
-            Column(Modifier.padding(10.dp)) {
-                MarkdownText(text.ifEmpty { "…" })
-                for (tool in tools) Text("· $tool", style = MaterialTheme.typography.labelSmall)
-            }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArIconGlyph(ArIcon.Sparkle, Modifier.size(13.dp), LocalArColors.current.ai, 2.1f)
+            Text("AI", style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
         }
+        if (text.isBlank()) {
+            Text("…", style = MaterialTheme.typography.bodyMedium, color = LocalArColors.current.textMuted)
+        } else {
+            MarkdownText(text)
+        }
+        for (tool in tools) ToolChip(tool, running = tool.startsWith("调用"))
+    }
+}
+
+@Composable
+private fun ToolChip(text: String, running: Boolean) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(if (running) LocalArColors.current.aiContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        ArIconGlyph(
+            if (running) ArIcon.Sparkle else ArIcon.Check,
+            Modifier.size(11.dp),
+            if (running) LocalArColors.current.ai else LocalArColors.current.textMuted,
+            2.4f,
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = if (running) LocalArColors.current.ai else LocalArColors.current.textMuted,
+            maxLines = 1,
+        )
     }
 }

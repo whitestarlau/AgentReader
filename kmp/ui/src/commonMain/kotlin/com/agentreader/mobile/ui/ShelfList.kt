@@ -25,6 +25,15 @@ enum class ShelfSort(val id: String, val label: String) {
     }
 }
 
+/** The shelf's filter chips. `Cloud` is decided by the caller, which knows whether the file is local. */
+enum class ShelfFilter(val label: String) {
+    All("全部"),
+    Reading("在读"),
+    Unread("未开始"),
+    Finished("已读完"),
+    Cloud("仅云端"),
+}
+
 /**
  * The shelf's filter + order, as a pure function so it can be tested without Compose.
  *
@@ -33,14 +42,29 @@ enum class ShelfSort(val id: String, val label: String) {
  */
 object ShelfList {
 
-    fun apply(docs: List<DocMeta>, query: String, sort: ShelfSort): List<DocMeta> {
+    fun apply(
+        docs: List<DocMeta>,
+        query: String,
+        sort: ShelfSort,
+        filter: ShelfFilter = ShelfFilter.All,
+        isCloudOnly: (DocMeta) -> Boolean = { false },
+    ): List<DocMeta> {
         val needle = query.trim()
-        val filtered = if (needle.isEmpty()) {
+        val searched = if (needle.isEmpty()) {
             docs
         } else {
             docs.filter {
                 it.displayTitle().contains(needle, ignoreCase = true) ||
                     it.title.contains(needle, ignoreCase = true)
+            }
+        }
+        val filtered = searched.filter { meta ->
+            when (filter) {
+                ShelfFilter.All -> true
+                ShelfFilter.Reading -> meta.positionUpdatedAt != null && !meta.isFinished()
+                ShelfFilter.Unread -> meta.positionUpdatedAt == null && !meta.isFinished()
+                ShelfFilter.Finished -> meta.isFinished()
+                ShelfFilter.Cloud -> isCloudOnly(meta)
             }
         }
         return when (sort) {

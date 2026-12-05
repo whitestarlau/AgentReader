@@ -47,6 +47,15 @@ class ReaderAppState(
         docs = engine.list()
     }
 
+    /** Surfaces a problem the host noticed (a failed settings write, say) in the app's banner. */
+    fun reportError(message: String) {
+        error = message
+    }
+
+    fun clearError() {
+        error = null
+    }
+
     fun import(fileName: String, bytes: ByteArray) {
         if (bytes.isEmpty()) return
         scope.launch {
@@ -170,7 +179,9 @@ class ReaderAppState(
                 )
             }
         }
-        engine.library.saveReading(meta.id, state, unit, doc.knownPageCount())
+        saveOrReport("阅读进度", ::reportError) {
+            engine.library.saveReading(meta.id, state, unit, doc.knownPageCount())
+        }
     }
 
     private fun now(): Long = com.agentreader.mobile.engine.currentTimeMillis()

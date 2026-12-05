@@ -1,0 +1,841 @@
+package com.agentreader.mobile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.agentreader.mobile.sync.SettingsFile
+import kotlinx.coroutines.launch
+
+private enum class SettingsPage {
+    Root, Appearance, Ai, Sync, ReadAloud, Library, About
+}
+
+/**
+ * Settings as the prototype draws it: a grouped list of destinations, each opening a focused
+ * subpage. Nothing here needs a tab row, and the root page doubles as the app's "about" card.
+ */
+@Composable
+fun SettingsScreen(
+    controller: SyncController?,
+    ai: AiSettingsController?,
+    readAloudSettings: SettingsFile?,
+    appearance: ReaderAppearance,
+    onAppearanceChange: (ReaderAppearance) -> Unit,
+    onlineTtsKeyProvider: (() -> String)?,
+    onOnlineTtsKeyChange: ((String) -> Unit)?,
+    onLibraryChanged: () -> Unit,
+    modifier: Modifier = Modifier,
+    dataDirectory: DataDirectoryInfo? = null,
+    onChangeDataDirectory: (() -> Unit)? = null,
+    onResetDataDirectory: (() -> Unit)? = null,
+    onRevealDataDirectory: (() -> Unit)? = null,
+    /** Screenshot / deep-link entry: "appearance", "ai", "sync", "tsr"… invalid values open the root. */
+    initialPage: String? = null,
+) {
+    var page by remember {
+        mutableStateOf(
+            initialPage?.let { name ->
+                SettingsPage.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            } ?: SettingsPage.Root,
+        )
+    }
+
+    if (page != SettingsPage.Root) {
+        Column(modifier.fillMaxSize()) {
+            SettingsBackBar(title(page), onBack = { page = SettingsPage.Root })
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(Modifier.widthIn(max = 720.dp).fillMaxHeight()) {
+                    when (page) {
+                    SettingsPage.Appearance -> AppearanceSettings(
+                        appearance = appearance,
+                        onChange = onAppearanceChange,
+                    )
+
+                    SettingsPage.Ai -> AiSettings(ai)
+                    SettingsPage.Sync -> SyncSettings(controller)
+                    SettingsPage.ReadAloud -> ReadAloudSettings(
+                        settings = readAloudSettings,
+                        onlineTtsKeyProvider = onlineTtsKeyProvider,
+                        onOnlineTtsKeyChange = onOnlineTtsKeyChange,
+                    )
+
+                    SettingsPage.Library -> LibrarySettings(
+                        controller = controller,
+                        onLibraryChanged = onLibraryChanged,
+                        dataDirectory = dataDirectory,
+                        onChangeDataDirectory = onChangeDataDirectory,
+                        onResetDataDirectory = onResetDataDirectory,
+                        onRevealDataDirectory = onRevealDataDirectory,
+                    )
+
+                    SettingsPage.About -> AboutSettings()
+                    SettingsPage.Root -> Unit
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
+        ArPageHead(
+            title = "设置",
+            subtitle = "阅读、AI 与同步，一台设备改完就同步",
+            modifier = Modifier.padding(top = 4.dp),
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 16.dp)
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArIconGlyph(ArIcon.Book, Modifier.size(26.dp), MaterialTheme.colorScheme.onPrimary)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("AgentReader", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Kotlin Multiplatform · 书架与桌面版共用同一份文件",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalArColors.current.textMuted,
+                )
+            }
+        }
+
+        SettingsGroup("阅读") {
+            ArSettingRow(
+                icon = ArIcon.Type,
+                title = "显示",
+                subtitle = "${appearance.theme.label} · 字号 ${(appearance.fontScale * 100).toInt()}%",
+                onClick = { page = SettingsPage.Appearance },
+            )
+            SettingsRowDivider()
+            ArSettingRow(
+                icon = ArIcon.Headphones,
+                title = "朗读",
+                subtitle = "语速、在线语音与引擎策略",
+                onClick = { page = SettingsPage.ReadAloud },
+            )
+        }
+
+        SettingsGroup("服务") {
+            ArSettingRow(
+                icon = ArIcon.Sparkle,
+                title = "AI 对话",
+                subtitle = ai?.let {
+                    if (it.baseUrl.isBlank()) "尚未配置接口" else "${it.model} · ${if (it.api == "anthropic") "Anthropic" else "OpenAI 兼容"}"
+                } ?: "这个宿主没有接入 AI 设置",
+                iconTint = LocalArColors.current.ai,
+                onClick = { page = SettingsPage.Ai },
+            )
+            SettingsRowDivider()
+            ArSettingRow(
+                icon = ArIcon.Cloud,
+                title = "云同步",
+                subtitle = controller?.let {
+                    val config = it.config()
+                    if (config.endpoint.isBlank()) "尚未连接 WebDAV" else config.endpoint
+                } ?: "这个宿主没有接入同步",
+                onClick = { page = SettingsPage.Sync },
+                trailing = {
+                    ArIconGlyph(ArIcon.ChevronRight, Modifier.size(16.dp), LocalArColors.current.textFaint)
+                },
+            )
+        }
+
+        SettingsGroup("资料库") {
+            ArSettingRow(
+                icon = ArIcon.Book,
+                title = "本机书库",
+                // The path is the answer to "where are my books?" — show it here, not one level down.
+                subtitle = dataDirectory?.path ?: "标注、进度与对话都在书库里",
+                onClick = { page = SettingsPage.Library },
+            )
+            SettingsRowDivider()
+            ArSettingRow(
+                icon = ArIcon.Info,
+                title = "关于 AgentReader",
+                subtitle = "版本 1.0.0",
+                onClick = { page = SettingsPage.About },
+            )
+        }
+
+            Text(
+                "设置写入 settings.json，按 key 合并；API Key 与密码存在系统钥匙串，不随同步上传。",
+                modifier = Modifier.padding(vertical = 22.dp, horizontal = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+    }
+}
+
+private fun title(page: SettingsPage): String = when (page) {
+    SettingsPage.Appearance -> "显示"
+    SettingsPage.Ai -> "AI 对话"
+    SettingsPage.Sync -> "云同步"
+    SettingsPage.ReadAloud -> "朗读"
+    SettingsPage.Library -> "本机书库"
+    SettingsPage.About -> "关于"
+    SettingsPage.Root -> "设置"
+}
+
+@Composable
+private fun SettingsBackBar(title: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ArIconButton(ArIcon.Back, "返回设置", onBack)
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
+        ArDivider(Modifier.widthIn(max = 720.dp))
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+        Text(
+            title,
+            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalArColors.current.textMuted,
+        )
+        ArCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRowDivider() {
+    ArDivider(Modifier.padding(start = 62.dp))
+}
+
+@Composable
+private fun AppearanceSettings(
+    appearance: ReaderAppearance,
+    onChange: (ReaderAppearance) -> Unit,
+) {
+    DisplayContent(
+        appearance = appearance,
+        isReflowable = true,
+        onChange = onChange,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun AiSettings(ai: AiSettingsController?) {
+    if (ai == null) {
+        ArEmptyState(
+            icon = ArIcon.Sparkle,
+            title = "没有 AI 设置",
+            body = "这个宿主没有接入 settings.json。",
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    var saved by remember { mutableStateOf(false) }
+    SettingsForm {
+        Text(
+            "接口地址填到 /v1 为止，例如 https://api.openai.com/v1；Anthropic 用 https://api.anthropic.com。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        SettingsField(
+            value = ai.baseUrl,
+            onValueChange = { ai.baseUrl = it; saved = false },
+            label = "接口地址",
+            placeholder = "https://api.openai.com/v1",
+        )
+        SettingsField(
+            value = ai.model,
+            onValueChange = { ai.model = it; saved = false },
+            label = "模型",
+            placeholder = "gpt-4o-mini",
+        )
+        SettingsField(
+            value = ai.apiKey,
+            onValueChange = { ai.apiKey = it; saved = false },
+            label = "API Key",
+            password = true,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (api in listOf("openai", "anthropic")) {
+                ArChip(
+                    api,
+                    ai.api == api,
+                    { ai.api = api; saved = false },
+                )
+            }
+        }
+
+        SectionLabel("联网搜索")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArChip(
+                if (ai.webSearchEnabled) "已开启" else "已关闭",
+                ai.webSearchEnabled,
+                { ai.webSearchEnabled = !ai.webSearchEnabled; saved = false },
+                icon = ArIcon.Search,
+            )
+            Text(
+                "允许模型调用 web_search",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+        SettingsField(
+            value = ai.webSearchBackend,
+            onValueChange = { ai.webSearchBackend = it; saved = false },
+            label = "搜索后端",
+            placeholder = "duckduckgo / tavily / brave / exa",
+        )
+        SettingsField(
+            value = ai.webSearchApiKey,
+            onValueChange = { ai.webSearchApiKey = it; saved = false },
+            label = "搜索 API Key（DuckDuckGo 不需要）",
+            password = true,
+        )
+
+        ArButton(
+            if (saved) "已保存" else "保存 AI 设置",
+            {
+                ai.save()
+                saved = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+            tone = ArButtonTone.Primary,
+        )
+        Text(
+            "Key 与密码写在本机钥匙串里；settings.json 只保存地址、模型和非敏感选项。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun SyncSettings(controller: SyncController?) {
+    if (controller == null) {
+        ArEmptyState(
+            icon = ArIcon.Cloud,
+            title = "没有云同步",
+            body = "这个宿主没有接入 WebDAV 同步。",
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    val scope = rememberCoroutineScope()
+    val config = remember { controller.config() }
+    var endpoint by remember { mutableStateOf(config.endpoint) }
+    var user by remember { mutableStateOf(config.user) }
+    var password by remember { mutableStateOf(config.password) }
+    var root by remember { mutableStateOf(config.root) }
+    var books by remember { mutableStateOf(config.books) }
+
+    SettingsForm {
+        Text(
+            "任何支持 WebDAV 的网盘都行（坚果云、Nextcloud、群晖…）。填应用密码，不要用登录密码。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        SettingsField(endpoint, { endpoint = it }, "服务器地址", placeholder = "https://dav.example.com/remote.php/dav/files/me")
+        SettingsField(user, { user = it }, "账号")
+        SettingsField(password, { password = it }, "应用密码", password = true)
+        SettingsField(root, { root = it }, "同步目录", placeholder = "AgentReader")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArChip(
+                if (books) "同时同步原书" else "只同步设置与标注",
+                books,
+                { books = !books },
+                icon = ArIcon.Book,
+            )
+            Text(
+                "原书会占用云盘空间",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+        ArButton(
+            "开始同步",
+            {
+                scope.launch { controller.sync(endpoint, user, password, root, books) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = controller.state !is SyncUiState.Running && endpoint.isNotBlank(),
+        )
+
+        when (val state = controller.state) {
+            SyncUiState.Idle -> Text(
+                "同步会合并设置、标注、阅读进度与会话；原书可选。",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+
+            SyncUiState.Running -> Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text("同步中…")
+            }
+
+            is SyncUiState.Done -> {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(LocalArColors.current.successContainer)
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        "推送 ${state.pushed} 本 · 拉取 ${state.pulled} 本 · 删除 ${state.deleted} 本",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalArColors.current.success,
+                    )
+                }
+                for (conflict in state.settingsConflicts.take(10)) {
+                    Text(
+                        "设置 ${conflict.key}：本机 ${conflict.local ?: "（无）"} / 远端 ${conflict.remote ?: "（无）"}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ArButton(
+                            "保留本机",
+                            {
+                                controller.resolveSetting(conflict, keepLocal = true)
+                                scope.launch { controller.sync(endpoint, user, password, root, books) }
+                            },
+                            tone = ArButtonTone.Outline,
+                            size = ArButtonSize.Small,
+                        )
+                        ArButton(
+                            "保留远端",
+                            {
+                                controller.resolveSetting(conflict, keepLocal = false)
+                                scope.launch { controller.sync(endpoint, user, password, root, books) }
+                            },
+                            tone = ArButtonTone.Outline,
+                            size = ArButtonSize.Small,
+                        )
+                    }
+                }
+                for (conflict in state.docConflicts.take(20)) {
+                    Text("· $conflict", style = MaterialTheme.typography.bodySmall)
+                }
+                if (state.bookProblems.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("原书未同步", style = MaterialTheme.typography.titleSmall)
+                    for (problem in state.bookProblems.take(10)) {
+                        Text("· $problem", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            is SyncUiState.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun ReadAloudSettings(
+    settings: SettingsFile?,
+    onlineTtsKeyProvider: (() -> String)?,
+    onOnlineTtsKeyChange: ((String) -> Unit)?,
+) {
+    if (settings == null) {
+        ArEmptyState(
+            icon = ArIcon.Headphones,
+            title = "没有朗读设置",
+            body = "这个宿主没有接入 settings.json。",
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    var rate by remember { mutableStateOf(ReadAloudPreference.rate(settings)) }
+    var mode by remember { mutableStateOf(ReadAloudPreference.mode(settings)) }
+    var baseUrl by remember { mutableStateOf(ReadAloudPreference.baseUrl(settings)) }
+    var model by remember { mutableStateOf(ReadAloudPreference.model(settings)) }
+    var voice by remember { mutableStateOf(ReadAloudPreference.voice(settings)) }
+    var apiKey by remember { mutableStateOf(onlineTtsKeyProvider?.invoke().orEmpty()) }
+
+    SettingsForm {
+        Text(
+            "朗读按句推进；本机语音离线可用，不需要 API Key。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        SectionLabel("语速")
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (value in listOf(0.7f, 0.85f, 1.0f, 1.15f, 1.3f, 1.6f, 2.0f)) {
+                ArChip(
+                    "${value}×",
+                    kotlin.math.abs(rate - value) < 0.01f,
+                    {
+                        rate = value
+                        ReadAloudPreference.writeRate(settings, value)
+                    },
+                )
+            }
+        }
+
+        SectionLabel("在线语音（OpenAI 兼容 /audio/speech）")
+        Text(
+            "填了地址与 Key 就会在「自动 / 在线优先」里使用；音频按内容缓存，重复读同一页不再请求。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        SettingsField(baseUrl, { baseUrl = it }, "接口地址（含 /v1）", placeholder = "https://api.openai.com/v1")
+        SettingsField(model, { model = it }, "模型", placeholder = "tts-1 / tts-1-hd")
+        SettingsField(voice, { voice = it }, "音色", placeholder = ReadAloudPreference.VOICES.joinToString(" / "))
+        SettingsField(apiKey, { apiKey = it }, "API Key（存系统钥匙串）", password = true)
+        ArButton(
+            "保存在线语音设置",
+            {
+                ReadAloudPreference.writeOnline(settings, baseUrl, model, voice)
+                onOnlineTtsKeyChange?.invoke(apiKey)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        SectionLabel("引擎策略")
+        Text(
+            "「仅在线」在没有在线引擎时会直接报错，这是预期行为。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        for (option in com.agentreader.mobile.tts.TtsEngineMode.entries) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable {
+                        mode = option
+                        ReadAloudPreference.writeMode(settings, option)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (mode == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (mode == option) {
+                        ArIconGlyph(ArIcon.Check, Modifier.size(11.dp), MaterialTheme.colorScheme.onPrimary, 2.6f)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        option.desc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalArColors.current.textMuted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySettings(
+    controller: SyncController?,
+    onLibraryChanged: () -> Unit,
+    dataDirectory: DataDirectoryInfo?,
+    onChangeDataDirectory: (() -> Unit)?,
+    onResetDataDirectory: (() -> Unit)?,
+    onRevealDataDirectory: (() -> Unit)?,
+) {
+    SettingsForm {
+        Text("本机书库", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "书架、标注、进度、对话和原书都保存在同一个 library 目录里，桌面版读的也是它。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        if (dataDirectory != null) {
+            SectionLabel("数据目录")
+            DataDirectoryCard(
+                info = dataDirectory,
+                onChange = onChangeDataDirectory,
+                onReset = onResetDataDirectory,
+                onReveal = onRevealDataDirectory,
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            ArLabelValue("同步", if (controller == null) "未接入" else "已接入")
+            ArLabelValue("存储", "library/")
+        }
+        ArButton(
+            "刷新书架",
+            onLibraryChanged,
+            modifier = Modifier.fillMaxWidth(),
+            tone = ArButtonTone.Outline,
+            icon = ArIcon.Restart,
+        )
+        Text(
+            "删除一本书会连同它的标注、进度和对话一起移除；云端副本在下次同步时处理。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+    }
+}
+
+/**
+ * 设置 → 本机书库 → 数据目录.
+ *
+ * The path is shown verbatim (and selectable) instead of being described, because the whole point is
+ * that the user can find their books in Finder and paste the path into a backup script. Switching
+ * writes the host's own choice file next to the app — never into the library it is pointing at, or a
+ * broken directory could not be escaped.
+ */
+@Composable
+private fun DataDirectoryCard(
+    info: DataDirectoryInfo,
+    onChange: (() -> Unit)?,
+    onReset: (() -> Unit)?,
+    onReveal: (() -> Unit)?,
+) {
+    val ar = LocalArColors.current
+    val errorColor = MaterialTheme.colorScheme.error
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            ArIconGlyph(ArIcon.Folder, Modifier.size(18.dp), ar.textMuted)
+            Box(Modifier.weight(1f)) {
+                SelectionContainer {
+                    Text(
+                        info.path,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DirectoryPill(if (info.writable) "可写" else "只读", ok = info.writable)
+            Text(info.source, style = MaterialTheme.typography.labelSmall, color = ar.textMuted)
+        }
+        info.note?.let { note ->
+            Text(
+                note,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (info.writable) ar.textMuted else errorColor,
+            )
+        }
+        if (changeable(info, onChange)) {
+            ArButton(
+                "更改位置…",
+                onChange ?: {},
+                modifier = Modifier.fillMaxWidth(),
+                tone = ArButtonTone.Outline,
+                icon = ArIcon.Folder,
+                enabled = info.changeable,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (info.customised && info.changeable) {
+                onReset?.let { ArInlineAction("恢复默认", it, color = ar.textMuted) }
+            }
+            onReveal?.let { ArInlineAction("在文件夹中显示", it, color = ar.textMuted) }
+        }
+        Text(
+            if (info.changeable) {
+                "切换目录后以新目录为书库，重启应用生效；新目录只在第一次使用时接管，不会删掉旧书库。"
+            } else {
+                "这个目录由启动环境固定，界面里改不了。"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = ar.textFaint,
+        )
+    }
+}
+
+private fun changeable(info: DataDirectoryInfo, onChange: (() -> Unit)?): Boolean =
+    onChange != null && info.changeable
+
+@Composable
+private fun DirectoryPill(text: String, ok: Boolean) {
+    val color = if (ok) LocalArColors.current.success else MaterialTheme.colorScheme.error
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun AboutSettings() {
+    SettingsForm {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            ArIconGlyph(ArIcon.Book, Modifier.size(32.dp), MaterialTheme.colorScheme.onPrimary)
+        }
+        Text("AgentReader 1.0.0", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Kotlin Multiplatform 版，与 Electron 桌面版 0.4 共用同一份 library、settings 与同步文件。",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "PDF/EPUB 阅读、全文搜索、矩形与文字标注、朗读、AI 对话、WebDAV 同步。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        Text(
+            "Designed for reading, not for collecting.",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun SettingsForm(content: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        content()
+        Box(Modifier.padding(bottom = 28.dp))
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        modifier = Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+@Composable
+private fun SettingsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String = "",
+    password: Boolean = false,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = if (placeholder.isBlank()) null else {
+            { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        singleLine = true,
+        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text),
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+    )
+}

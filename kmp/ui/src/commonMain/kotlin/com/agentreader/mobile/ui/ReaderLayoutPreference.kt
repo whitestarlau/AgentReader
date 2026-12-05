@@ -19,9 +19,10 @@ object ReaderLayoutPreference {
             else -> ReaderLayoutMode.Paged
         }
 
-    fun write(settings: SettingsFile, mode: ReaderLayoutMode) {
+    /** False when the settings file could not be written; see `SettingsFile.lastWriteError`. */
+    fun write(settings: SettingsFile, mode: ReaderLayoutMode): Boolean {
         val values = settings.readValues().toMutableMap()
         values[KEY] = mode.name.lowercase()
-        settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
+        return settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
     }
 }

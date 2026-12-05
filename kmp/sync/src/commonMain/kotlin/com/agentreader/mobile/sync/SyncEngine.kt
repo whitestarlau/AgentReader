@@ -54,22 +54,34 @@ class SettingsFile(
         }.toMap()
     }
 
-    fun writeValues(values: Map<String, String>) {
-        write(valuesPath, buildJsonObject { values.forEach { (k, v) -> put(k, v) } })
+    /**
+     * Why the last write failed, or `null` when it went through.
+     *
+     * A data directory can be read-only — a locked volume, a synced folder the user has no write
+     * access to, a sandboxed shell. Reading still has to work then, so writes are best-effort: the
+     * value stays in memory, nothing is thrown at the caller, and the host shows this once.
+     */
+    var lastWriteError: String? = null
+        private set
+
+    fun writeValues(values: Map<String, String>): Boolean = attempt {
+        writeJson(valuesPath, buildJsonObject { values.forEach { (k, v) -> put(k, v) } })
     }
 
     /**
      * Writes [values] and stamps the keys whose value actually changed, so the next sync sees a
      * local edit instead of an unstamped value the merge has to guess about.
      */
-    fun writeValuesChanging(values: Map<String, String>, clock: HlcClock) {
+    fun writeValuesChanging(values: Map<String, String>, clock: HlcClock): Boolean {
         val current = readValues()
         val stamps = readStamps().toMutableMap()
         for ((key, value) in values) {
             if (current[key] != value) stamps[key] = clock.next()
         }
-        writeValues(values)
-        writeStamps(stamps)
+        return attempt {
+            writeJson(valuesPath, buildJsonObject { values.forEach { (k, v) -> put(k, v) } })
+            writeJson(stampsPath, stampsJson(stamps))
+        }
     }
 
     fun readStamps(): Map<String, Stamp> {
@@ -80,8 +92,17 @@ class SettingsFile(
         }.toMap()
     }
 
-    fun writeStamps(stamps: Map<String, Stamp>) {
-        write(stampsPath, buildJsonObject { stamps.forEach { (k, v) -> put(k, buildJsonObject { put("at", v.at); put("dev", v.dev) }) } })
+    fun writeStamps(stamps: Map<String, Stamp>): Boolean = attempt { writeJson(stampsPath, stampsJson(stamps)) }
+
+    private fun stampsJson(stamps: Map<String, Stamp>): JsonElement = buildJsonObject {
+        stamps.forEach { (k, v) -> put(k, buildJsonObject { put("at", v.at); put("dev", v.dev) }) }
+    }
+
+    /** Runs a write, keeping its failure instead of throwing it at whatever the UI is doing. */
+    private inline fun attempt(block: () -> Unit): Boolean {
+        val failure = runCatching(block).exceptionOrNull()
+        lastWriteError = failure?.let { describeWriteFailure(valuesPath, it) }
+        return failure == null
     }
 
     private fun read(path: Path): JsonElement? {
@@ -89,11 +110,15 @@ class SettingsFile(
         return runCatching { json.parseToJsonElement(fs.read(path) { readUtf8() }) }.getOrNull()
     }
 
-    private fun write(path: Path, element: JsonElement) {
+    private fun writeJson(path: Path, element: JsonElement) {
         fs.createDirectories(path.parent!!)
         fs.writeAtomicallyUtf8(path, json.encodeToString(JsonElement.serializer(), element))
     }
 }
+
+/** One line the UI can show as-is: which file, and why the system refused it. */
+private fun describeWriteFailure(path: Path, failure: Throwable): String =
+    "$path：${failure.message ?: failure::class.simpleName}"
 
 private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? =
     if (this is kotlinx.serialization.json.JsonNull) null else content
@@ -132,7 +157,7 @@ class SyncStore(
 
     fun writeSettingsBase(state: SettingsState) {
         ensureDirectories()
-        write(root / "base" / "settings.json", json.encodeToJsonElement(SettingsState.serializer(), state))
+        writeJson(root / "base" / "settings.json", json.encodeToJsonElement(SettingsState.serializer(), state))
     }
 
     fun readDocBase(docId: String): DocState? =
@@ -141,7 +166,7 @@ class SyncStore(
         }
 
     fun writeDocBase(docId: String, state: DocState) {
-        write(root / "base" / "$docId.json", json.encodeToJsonElement(DocState.serializer(), state))
+        writeJson(root / "base" / "$docId.json", json.encodeToJsonElement(DocState.serializer(), state))
     }
 
     fun removeDocBase(docId: String) {
@@ -156,7 +181,7 @@ class SyncStore(
     }
 
     fun writeIndex(index: Map<String, String>) {
-        write(root / "index.json", buildJsonObject { index.forEach { (k, v) -> put(k, v) } })
+        writeJson(root / "index.json", buildJsonObject { index.forEach { (k, v) -> put(k, v) } })
     }
 
     fun readTombstones(): MutableMap<String, Stamp> {
@@ -167,7 +192,7 @@ class SyncStore(
     }
 
     fun writeSettingsConflicts(conflicts: List<SettingsConflict>) {
-        write(root / "conflicts.json", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SettingsConflict.serializer()), conflicts))
+        writeJson(root / "conflicts.json", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(SettingsConflict.serializer()), conflicts))
     }
 
     fun readSettingsConflicts(): List<SettingsConflict> {
@@ -178,7 +203,7 @@ class SyncStore(
     }
 
     fun writeTombstones(map: Map<String, Stamp>) {
-        write(root / "tombstones.json", buildJsonObject { map.forEach { (k, v) -> put(k, buildJsonObject { put("at", v.at); put("dev", v.dev) }) } })
+        writeJson(root / "tombstones.json", buildJsonObject { map.forEach { (k, v) -> put(k, buildJsonObject { put("at", v.at); put("dev", v.dev) }) } })
     }
 
     private fun read(path: Path): JsonElement? {
@@ -186,7 +211,7 @@ class SyncStore(
         return runCatching { json.parseToJsonElement(fs.read(path) { readUtf8() }) }.getOrNull()
     }
 
-    private fun write(path: Path, element: JsonElement) {
+    private fun writeJson(path: Path, element: JsonElement) {
         fs.createDirectories(path.parent!!)
         fs.writeAtomicallyUtf8(path, json.encodeToString(JsonElement.serializer(), element))
     }

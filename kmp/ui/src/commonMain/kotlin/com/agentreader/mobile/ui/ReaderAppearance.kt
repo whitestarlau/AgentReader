@@ -84,12 +84,12 @@ object ReaderAppearanceColors {
     fun pageBackground(theme: ReaderAppearanceTheme): Long = when (theme) {
         ReaderAppearanceTheme.Light -> 0xFFFFFFFF
         ReaderAppearanceTheme.Sepia -> 0xFFF4ECD8
-        ReaderAppearanceTheme.Dark -> 0xFF111111
+        ReaderAppearanceTheme.Dark -> 0xFF111214
     }
 
     fun viewportBackground(theme: ReaderAppearanceTheme): Long = when (theme) {
-        ReaderAppearanceTheme.Light -> 0xFF1A1A1A
-        ReaderAppearanceTheme.Sepia -> 0xFF2A2620
+        ReaderAppearanceTheme.Light -> 0xFFEBE8E2
+        ReaderAppearanceTheme.Sepia -> 0xFFE3D8BE
         ReaderAppearanceTheme.Dark -> 0xFF000000
     }
 

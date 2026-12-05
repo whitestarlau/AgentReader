@@ -86,6 +86,37 @@ class ShelfListTest {
     }
 
     @Test
+    fun filtersSplitStartedUnreadAndFinishedBooks() {
+        val finished = DocMeta(id = "done", title = "Done.pdf", lastPage = 10, numPages = 10)
+        val shelf = docs + finished
+
+        assertEquals(
+            listOf("a", "c"),
+            ShelfList.apply(shelf, "", ShelfSort.Title, ShelfFilter.Reading).map { it.id },
+        )
+        assertEquals(
+            listOf("b"),
+            ShelfList.apply(shelf, "", ShelfSort.Title, ShelfFilter.Unread).map { it.id },
+        )
+        assertEquals(
+            listOf("done"),
+            ShelfList.apply(shelf, "", ShelfSort.Title, ShelfFilter.Finished).map { it.id },
+        )
+    }
+
+    @Test
+    fun cloudFilterIsDecidedByTheCallerAndRespectsSearch() {
+        val cloud = ShelfList.apply(
+            docs = docs,
+            query = "pdf",
+            sort = ShelfSort.Title,
+            filter = ShelfFilter.Cloud,
+            isCloudOnly = { it.id == "b" },
+        )
+        assertEquals(listOf("b"), cloud.map { it.id })
+    }
+
+    @Test
     fun sortPreferenceRoundTripsAndStamps() {
         val file = settings()
         assertEquals(ShelfSort.Recent, ShelfPreference.read(file), "default order")

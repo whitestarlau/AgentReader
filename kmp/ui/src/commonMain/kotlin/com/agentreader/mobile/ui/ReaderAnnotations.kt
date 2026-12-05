@@ -103,6 +103,17 @@ fun LoadedDocument.toKiteHighlight(annotation: Annotation): KiteHighlight? {
 }
 
 /**
+ * Runs a save the UI just triggered. A library that cannot be written (read-only volume, sandboxed
+ * shell) reports itself here instead of throwing on the AWT event thread, which used to take the
+ * whole desktop app down when the user merely highlighted a sentence.
+ */
+internal fun saveOrReport(what: String, onError: (String) -> Unit, block: () -> Unit) {
+    runCatching(block).onFailure { failure ->
+        onError("$what 没能保存：${failure.message ?: failure::class.simpleName}")
+    }
+}
+
+/**
  * Turns the viewer's current text selection into a desktop-compatible annotation, appends it,
  * saves it, and repaints. Returns the new annotation, or null when it cannot be placed.
  */
@@ -112,6 +123,7 @@ fun addHighlight(
     annotations: MutableList<Annotation>,
     view: KiteDocViewState,
     selection: KiteTextSelection,
+    onError: (String) -> Unit = {},
 ): Annotation? {
     val location = selection.location ?: return null
     val page = runCatching { document.kite.page(location) }.getOrNull() ?: return null
@@ -141,7 +153,7 @@ fun addHighlight(
         annotation.copy(textRange = view.textRangeOf(selection)?.encode())
     }
     annotations += withRange
-    engine.library.saveAnnotations(document.meta.id, annotations.toList())
+    saveOrReport("标注", onError) { engine.library.saveAnnotations(document.meta.id, annotations.toList()) }
     view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
     return withRange
 }
@@ -157,6 +169,7 @@ fun addRectAnnotation(
     view: KiteDocViewState,
     start: KitePageHit,
     end: KitePageHit,
+    onError: (String) -> Unit = {},
 ): Annotation? {
     if (start.pageIndex != end.pageIndex) return null
     val location = start.location ?: return null
@@ -186,7 +199,7 @@ fun addRectAnnotation(
         type = "rect",
     ) ?: return null
     annotations += annotation
-    engine.library.saveAnnotations(document.meta.id, annotations.toList())
+    saveOrReport("标注", onError) { engine.library.saveAnnotations(document.meta.id, annotations.toList()) }
     view.highlights = annotations.mapNotNull { document.toKiteHighlight(it) }
     return annotation
 }
