@@ -1,0 +1,260 @@
+/* ==========================================================================
+   AgentReader 设计令牌（Design Tokens）
+   --------------------------------------------------------------------------
+   三套主题：light 白纸 / sepia 护眼 / dark 夜间。
+   关键决定：**外壳（导航、栏、面板）跟随阅读主题**，不再固定深色。
+   以前是深色外壳 + 白纸页面，页面与外壳互相打架；现在整套界面一起换色。
+   ========================================================================== */
+
+:root {
+  /* ---- 字体 ---- */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-read: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    "SimSun", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* ---- 字号（界面）---- */
+  --t-11: 11px;
+  --t-12: 12px;
+  --t-13: 13px;
+  --t-14: 14px;
+  --t-15: 15px;
+  --t-16: 16px;
+  --t-18: 18px;
+  --t-22: 22px;
+  --t-28: 28px;
+  --t-34: 34px;
+
+  /* ---- 行高 ---- */
+  --lh-tight: 1.18;
+  --lh-snug: 1.35;
+  --lh-base: 1.55;
+  --lh-relaxed: 1.75;
+
+  /* ---- 字重 ---- */
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-semibold: 600;
+  --w-bold: 700;
+
+  /* ---- 间距（4px 基准）---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 32px;
+  --s-8: 40px;
+  --s-9: 56px;
+
+  /* ---- 圆角 ---- */
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-3: 14px;
+  --r-4: 20px;
+  --r-5: 28px;
+  --r-full: 999px;
+
+  /* ---- 触控目标 ---- */
+  --tap: 44px;
+
+  /* ---- 动效 ---- */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-std: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 1.1, 0.3, 1);
+  --d-fast: 120ms;
+  --d-base: 200ms;
+  --d-slow: 320ms;
+
+  /* ---- 层级 ---- */
+  --z-nav: 20;
+  --z-bar: 30;
+  --z-panel: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+  --z-modal: 70;
+
+  /* ---- 高亮色（标注）——三套主题共用色相，透明度按主题调 ---- */
+  --hl-amber: #ffc53d;
+  --hl-green: #6fcb6a;
+  --hl-sky: #4fb3f6;
+  --hl-rose: #f78fb3;
+  --hl-violet: #b79cff;
+
+  /* ---- 品牌强调色 ---- */
+  --brand: #0e7c6b;
+  --brand-ink: #0b6b5c;
+
+  /* ---- AI 强调色（与品牌色区分：凡是要花钱/等模型的动作都用它）---- */
+  --ai: #5b5bd6;
+  --ai-2: #0e7c6b;
+  --ai-grad: linear-gradient(135deg, #5b5bd6 0%, #0e7c6b 100%);
+}
+
+/* --------------------------------------------------------------------------
+   白纸
+   -------------------------------------------------------------------------- */
+[data-theme="light"] {
+  --bg: #f7f5f1;
+  --surface: #ffffff;
+  --surface-2: #f1eee9;
+  --surface-3: #e7e3dc;
+  --border: #e4e0d8;
+  --border-strong: #cfc9bd;
+  --text: #1c1b19;
+  --text-2: #57534c;
+  --text-3: #8a857c;
+  --text-4: #b4afa5;
+
+  --accent: #0e7c6b;
+  --accent-ink: #0b6b5c;
+  --accent-soft: #dcf0eb;
+  --accent-soft-2: #c5e6de;
+  --on-accent: #ffffff;
+
+  --ai: #5b5bd6;
+  --ai-soft: #e6e6fb;
+  --on-ai: #ffffff;
+
+  --page: #ffffff;
+  --page-text: #1c1b19;
+  --viewport: #ebe8e2;
+
+  --success: #2e9e6b;
+  --success-soft: #dff3e9;
+  --warning: #b97a10;
+  --warning-soft: #fbeed4;
+  --danger: #d5453b;
+  --danger-soft: #fbe3e0;
+  --info: #2f7fd1;
+  --info-soft: #e0eefa;
+
+  --hl-alpha: 42%;
+  --hl-text: #1c1b19;
+
+  --scrim: rgba(28, 27, 25, 0.36);
+  --shadow-1: 0 1px 2px rgba(28, 27, 25, 0.06), 0 1px 1px rgba(28, 27, 25, 0.04);
+  --shadow-2: 0 6px 18px -6px rgba(28, 27, 25, 0.16), 0 2px 6px -2px rgba(28, 27, 25, 0.08);
+  --shadow-3: 0 18px 44px -12px rgba(28, 27, 25, 0.26), 0 4px 12px -4px rgba(28, 27, 25, 0.1);
+  --shadow-page: 0 1px 2px rgba(28, 27, 25, 0.1), 0 8px 24px -8px rgba(28, 27, 25, 0.18);
+  --shadow-cover: 0 2px 4px rgba(28, 27, 25, 0.14), 0 10px 22px -10px rgba(28, 27, 25, 0.32);
+
+  --selection: rgba(14, 124, 107, 0.22);
+  color-scheme: light;
+}
+
+/* --------------------------------------------------------------------------
+   护眼
+   -------------------------------------------------------------------------- */
+[data-theme="sepia"] {
+  --bg: #efe6d2;
+  --surface: #f6eedd;
+  --surface-2: #e9dec7;
+  --surface-3: #dfd2b7;
+  --border: #dccfb3;
+  --border-strong: #c8b995;
+  --text: #3a3124;
+  --text-2: #6b5e47;
+  --text-3: #96886c;
+  --text-4: #b9ab8d;
+
+  --accent: #0b6b5c;
+  --accent-ink: #08574b;
+  --accent-soft: #d8e6d2;
+  --accent-soft-2: #c2d9bd;
+  --on-accent: #ffffff;
+
+  --ai: #4f4fc4;
+  --ai-soft: #e2e0ef;
+  --on-ai: #ffffff;
+
+  --page: #f4ecd8;
+  --page-text: #3a3124;
+  --viewport: #e3d8be;
+
+  --success: #2e8a5c;
+  --success-soft: #d9e8cf;
+  --warning: #a56c0c;
+  --warning-soft: #f0dfba;
+  --danger: #c2432f;
+  --danger-soft: #f2d8cc;
+  --info: #2c6fb8;
+  --info-soft: #d9e3ea;
+
+  --hl-alpha: 50%;
+  --hl-text: #3a3124;
+
+  --scrim: rgba(58, 49, 36, 0.38);
+  --shadow-1: 0 1px 2px rgba(58, 49, 36, 0.08), 0 1px 1px rgba(58, 49, 36, 0.05);
+  --shadow-2: 0 6px 18px -6px rgba(58, 49, 36, 0.2), 0 2px 6px -2px rgba(58, 49, 36, 0.1);
+  --shadow-3: 0 18px 44px -12px rgba(58, 49, 36, 0.3), 0 4px 12px -4px rgba(58, 49, 36, 0.12);
+  --shadow-page: 0 1px 2px rgba(58, 49, 36, 0.12), 0 8px 24px -8px rgba(58, 49, 36, 0.2);
+  --shadow-cover: 0 2px 4px rgba(58, 49, 36, 0.18), 0 10px 22px -10px rgba(58, 49, 36, 0.34);
+
+  --selection: rgba(11, 107, 92, 0.24);
+  color-scheme: light;
+}
+
+/* --------------------------------------------------------------------------
+   夜间
+   -------------------------------------------------------------------------- */
+[data-theme="dark"] {
+  --bg: #101113;
+  --surface: #18191c;
+  --surface-2: #202226;
+  --surface-3: #2a2d32;
+  --border: #2c2f35;
+  --border-strong: #3d4148;
+  --text: #e8e6e2;
+  --text-2: #a9a69f;
+  --text-3: #77746e;
+  --text-4: #55524d;
+
+  --accent: #4fd1be;
+  --accent-ink: #7be3d3;
+  --accent-soft: #123a35;
+  --accent-soft-2: #174a43;
+  --on-accent: #06231f;
+
+  --ai: #8b8bf5;
+  --ai-soft: #1f2040;
+  --on-ai: #0d0e22;
+
+  --page: #111214;
+  --page-text: #d6d6d6;
+  --viewport: #000000;
+
+  --success: #4cc38a;
+  --success-soft: #12301f;
+  --warning: #e3a93b;
+  --warning-soft: #33270f;
+  --danger: #f06a60;
+  --danger-soft: #3a1714;
+  --info: #5aa6f0;
+  --info-soft: #122638;
+
+  --hl-alpha: 34%;
+  --hl-text: #f2f0ec;
+
+  --scrim: rgba(0, 0, 0, 0.56);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 6px 18px -6px rgba(0, 0, 0, 0.6), 0 2px 6px -2px rgba(0, 0, 0, 0.4);
+  --shadow-3: 0 18px 44px -12px rgba(0, 0, 0, 0.72), 0 4px 12px -4px rgba(0, 0, 0, 0.5);
+  --shadow-page: 0 1px 2px rgba(0, 0, 0, 0.6), 0 8px 24px -8px rgba(0, 0, 0, 0.6);
+  --shadow-cover: 0 2px 4px rgba(0, 0, 0, 0.5), 0 10px 22px -10px rgba(0, 0, 0, 0.7);
+
+  --selection: rgba(79, 209, 190, 0.28);
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   阅读排版（由脚本写到 .reader 上）
+   -------------------------------------------------------------------------- */
+.reader {
+  --read-size: 17px;
+  --read-lh: 1.7;
+  --read-font: var(--font-read);
+  --read-zoom: 1;
+}

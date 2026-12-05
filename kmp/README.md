@@ -17,6 +17,12 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | `:ai` | ✅ 内核 + 聊天页 | OpenAI 兼容/Anthropic 流式、工具循环、文档工具、会话 JSONL；阅读页有聊天界面 |
 | `:bridge` | ⏳ 可选 | JVM sidecar（仅在需要时） |
 
+## 界面重设计原型
+
+[`design/`](design/) 是界面重设计的 UI/UX 原型（纯静态 HTML，双击 `design/index.html` 即可）：
+移动端一套（手机与平板共用，按宽度自适应）、桌面端一套，另有与现状的差异清单、
+设计令牌到 Compose 的映射和组件清单。原型不参与构建。
+
 ## 一键运行
 
 ```bash

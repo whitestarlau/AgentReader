@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentReader · 桌面端原型</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/desktop.css">
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <!-- =====================================================================
+       书架窗口（应用主界面）
+       ===================================================================== -->
+  <section class="win win-library" id="win-library" hidden>
+
+    <header class="titlebar">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="tb-title"><b>AgentReader</b><span class="tb-dash">—</span><span id="lib-tb-sub">书架</span></div>
+      <div class="tb-right" id="lib-tb-right"></div>
+    </header>
+
+    <div class="lib">
+
+      <aside class="lib-side">
+        <div class="side-brand">
+          <span class="logo" aria-hidden="true"><i data-ic="bookOpen" class="ic-18"></i></span>
+          <span class="side-brand-name">AgentReader</span>
+        </div>
+        <div class="side-label">书架</div>
+        <nav class="side-nav" id="lib-nav"></nav>
+        <div class="side-foot">
+          <button class="side-btn" data-act="import" data-tip="导入 PDF / EPUB">
+            <i data-ic="import" class="ic-18"></i><span>导入</span><span class="kbd">⌘I</span>
+          </button>
+          <button class="side-btn" data-act="settings-open" data-tip="设置">
+            <i data-ic="settings" class="ic-18"></i><span>设置</span><span class="kbd">⌘,</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="lib-main">
+        <div class="lib-bar">
+          <div class="input-wrap lib-q">
+            <i data-ic="search" class="ic-16"></i>
+            <input class="input" id="lib-q" type="search" placeholder="搜索书名或作者" autocomplete="off">
+          </div>
+          <button class="btn sm outline lib-sort" data-act="sort-menu" data-tip="排序">
+            <i data-ic="sort" class="ic-16"></i><span id="lib-sort-label">最近阅读</span><i data-ic="caret" class="ic-16"></i>
+          </button>
+          <div class="seg" id="lib-view">
+            <button data-act="view" data-arg="grid" data-tip="网格视图"><i data-ic="grid" class="ic-16"></i></button>
+            <button data-act="view" data-arg="list" data-tip="列表视图"><i data-ic="list" class="ic-16"></i></button>
+          </div>
+        </div>
+        <div class="lib-scroll" id="lib-scroll">
+          <div class="lib-head">
+            <span class="lib-count" id="lib-count"></span>
+            <div class="lib-bulk" id="lib-bulk"></div>
+          </div>
+          <div class="books" id="books"></div>
+        </div>
+      </main>
+
+      <aside class="lib-insp" id="lib-insp"></aside>
+    </div>
+
+    <footer class="statusbar" id="lib-status"></footer>
+  </section>
+
+  <!-- =====================================================================
+       阅读窗口
+       ===================================================================== -->
+  <section class="win win-reader reader" id="win-reader" hidden>
+
+    <header class="titlebar">
+      <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="tb-title"><b id="r-tb-book">书名</b><span class="tb-dash">—</span><span>AgentReader</span></div>
+      <div class="tb-right" id="r-tb-right"></div>
+    </header>
+
+    <div class="toolbar" id="toolbar">
+      <div class="tb-left">
+        <button class="icon-btn" data-act="reader-back" data-tip="返回书架" aria-label="返回书架"><i data-ic="back"></i></button>
+        <div class="crumb">
+          <span class="crumb-book" id="crumb-book"></span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-author" id="crumb-author"></span>
+          <span class="crumb-sep crumb-ch-sep">/</span>
+          <span class="crumb-ch" id="crumb-ch"></span>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <div class="seg" id="layout-seg">
+          <button data-act="layout" data-arg="paged" data-tip="单页"><i data-ic="layoutSingle" class="ic-18"></i></button>
+          <button data-act="layout" data-arg="spread" data-tip="双页对开"><i data-ic="layoutSpread" class="ic-18"></i></button>
+          <button data-act="layout" data-arg="continuous" data-tip="连续滚动"><i data-ic="layoutScroll" class="ic-18"></i></button>
+        </div>
+        <div class="zoom">
+          <button class="icon-btn" data-act="zoom" data-arg="-1" data-tip="缩小 ⌘−" aria-label="缩小"><i data-ic="zoomOut" class="ic-18"></i></button>
+          <button class="zoom-val" id="zoom-val" data-act="zoom" data-arg="0" data-tip="重置为 100% · ⌘0">100%</button>
+          <button class="icon-btn" data-act="zoom" data-arg="1" data-tip="放大 ⌘+" aria-label="放大"><i data-ic="zoomIn" class="ic-18"></i></button>
+          <button class="btn sm ghost zoom-fit" data-act="zoom-fit" data-tip="让页面宽度贴合窗口">适应宽度</button>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <button class="icon-btn" id="tb-tts" data-act="tts-menu" data-tip="朗读 / 停止 · 空格" aria-label="朗读"><i data-ic="headphones"></i></button>
+        <button class="icon-btn" id="tb-left" data-act="left-toggle" data-tip="折叠 / 展开左栏 · ⌘B" aria-label="左栏"><i data-ic="panelLeft"></i></button>
+        <button class="icon-btn" id="tb-right" data-act="right-toggle" data-tip="折叠 / 展开 AI 右栏 · ⌘⇧B" aria-label="AI 右栏"><i data-ic="sparkle"></i></button>
+        <button class="icon-btn" id="tb-theme" data-act="theme-cycle" data-tip="切换主题" aria-label="切换主题"><i data-ic="sun"></i></button>
+        <button class="icon-btn" data-act="reader-menu" data-tip="更多" aria-label="更多"><i data-ic="more"></i></button>
+      </div>
+    </div>
+
+    <div class="r-body" id="r-body">
+
+      <!-- 左栏：目录 / 标注 / 搜索 / 书签 -->
+      <aside class="r-left" id="r-left">
+        <div class="tabs" id="left-tabs" role="tablist"></div>
+        <div class="left-head" id="left-head"></div>
+        <div class="left-body" id="left-body"></div>
+      </aside>
+      <div class="splitter" id="spl-left" data-tip="拖动调整左栏宽度"></div>
+
+      <!-- 中间画布 -->
+      <main class="r-canvas" id="r-canvas">
+        <div class="canvas" id="canvas">
+          <div class="pager" id="pager"></div>
+          <div class="rect-layer" id="rect-layer" hidden></div>
+          <div class="rect-hint" id="rect-hint" hidden>
+            <i data-ic="rect" class="ic-16"></i>
+            <span>拖动框选区域，松手生成标注</span>
+            <button class="btn sm ghost" data-act="rect-toggle">退出</button>
+          </div>
+        </div>
+        <div class="canvas-foot" id="canvas-foot"></div>
+      </main>
+
+      <div class="splitter" id="spl-right" data-tip="拖动调整右栏宽度"></div>
+
+      <!-- 右栏：AI 对话 -->
+      <aside class="r-right" id="r-right">
+        <header class="chat-head">
+          <span class="chat-role" aria-hidden="true"><i data-ic="sparkleFill" class="ic-16"></i></span>
+          <div class="chat-title" id="chat-title"></div>
+          <button class="icon-btn" data-act="chat-new" data-tip="新建对话" aria-label="新建对话"><i data-ic="plus" class="ic-18"></i></button>
+          <button class="icon-btn" data-act="chat-history" data-tip="历史会话" aria-label="历史会话"><i data-ic="history" class="ic-18"></i></button>
+          <button class="icon-btn" data-act="chat-menu" data-tip="更多" aria-label="更多"><i data-ic="more" class="ic-18"></i></button>
+        </header>
+        <div class="chat-ctx" id="chat-ctx"></div>
+        <div class="chat-body" id="chat-body"></div>
+        <div class="chat-foot" id="chat-foot">
+          <div class="chat-quote" id="chat-quote" hidden>
+            <span class="txt" id="chat-quote-txt"></span>
+            <button class="icon-btn" data-act="quote-clear" aria-label="去掉引用"><i data-ic="close" class="ic-16"></i></button>
+          </div>
+          <div class="mentions" id="mentions" hidden></div>
+          <div class="chat-input-row">
+            <textarea class="chat-input" id="chat-input" rows="1" placeholder="问这本书…（@ 引用章节 / 页码 / 标注）"></textarea>
+            <button class="chat-send" id="chat-send" data-act="chat-send" aria-label="发送"><i data-ic="arrowUp" class="ic-18"></i></button>
+          </div>
+          <div class="chat-hint">
+            <span><span class="kbd">↵</span> 发送</span>
+            <span><span class="kbd">⇧↵</span> 换行</span>
+            <span><span class="kbd">@</span> 引用</span>
+            <span class="spacer"></span>
+            <span id="chat-model"></span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="tts-bar" id="tts-bar" hidden></div>
+    <footer class="statusbar" id="r-status"></footer>
+  </section>
+
+  <!-- =====================================================================
+       浮层
+       ===================================================================== -->
+  <div class="sel-bar" id="sel-bar" hidden>
+    <div class="sel-dots" id="sel-dots"></div>
+    <span class="sel-sep"></span>
+    <button class="sel-btn" data-act="sel-quote" data-tip="带进 AI 对话"><i data-ic="quote"></i>引用</button>
+    <button class="sel-btn is-ai" data-act="sel-explain" data-tip="让模型解释这段"><i data-ic="explain"></i>解释</button>
+    <button class="sel-btn is-ai" data-act="sel-translate" data-tip="翻译这段"><i data-ic="translate"></i>翻译</button>
+    <button class="sel-btn" data-act="sel-copy" data-tip="复制"><i data-ic="copy"></i>复制</button>
+    <button class="sel-btn" data-act="sel-speak" data-tip="从这一句开始朗读"><i data-ic="headphones"></i>朗读</button>
+  </div>
+
+  <div class="sel-bar hl-pop" id="hl-pop" hidden></div>
+
+  <div class="pop" id="sync-pop" hidden></div>
+
+  <div class="scrim" id="scrim" data-act="scrim-close"></div>
+  <div class="modal" id="modal" hidden></div>
+  <div class="cmdk" id="cmdk" hidden></div>
+
+  <div id="menu-host"></div>
+  <div class="tip" id="tip" hidden></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="js/icons.js"></script>
+<script src="js/data.js"></script>
+<script src="js/page.js"></script>
+<script src="js/desktop.js"></script>
+</body>
+</html>

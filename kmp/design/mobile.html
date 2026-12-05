@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AgentReader · 移动端原型（手机 / 平板自适应）</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/mobile.css">
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <!-- ================= 主导航：手机=底部栏，平板=左侧导轨 ================= -->
+  <nav class="nav" id="nav" aria-label="主导航">
+    <div class="nav-brand">
+      <span class="logo" aria-hidden="true"><i data-ic="bookOpen" class="ic-18"></i></span>
+      <span class="nav-brand-name">AgentReader</span>
+    </div>
+    <div class="nav-items">
+      <button class="nav-item is-active" data-act="tab" data-arg="shelf"><i data-ic="book"></i><span>书架</span></button>
+      <button class="nav-item" data-act="tab" data-arg="notes"><i data-ic="highlight"></i><span>标注</span></button>
+      <button class="nav-item" data-act="tab" data-arg="chats"><i data-ic="sparkle"></i><span>对话</span></button>
+      <button class="nav-item" data-act="tab" data-arg="settings"><i data-ic="sliders"></i><span>设置</span></button>
+    </div>
+    <button class="nav-fab" data-act="sheet" data-arg="import" aria-label="导入文档">
+      <i data-ic="plus"></i><span>导入</span>
+    </button>
+  </nav>
+
+  <!-- ================= 主区域 ================= -->
+  <div class="main-wrap" id="main-wrap">
+
+    <!-- 书架 -->
+    <section class="tab is-active" id="tab-shelf">
+      <header class="page-head">
+        <div class="page-head-row">
+          <h1 class="head-title">书架</h1>
+          <div class="head-actions">
+            <button class="icon-btn" data-act="sheet" data-arg="sort" aria-label="排序"><i data-ic="sort"></i></button>
+          </div>
+        </div>
+        <div class="searchbar input-wrap">
+          <i data-ic="search"></i>
+          <input class="input" id="shelf-search" type="search" placeholder="搜索书名或作者" autocomplete="off">
+        </div>
+      </header>
+      <div class="tab-scroll">
+        <div class="hero" id="hero"></div>
+        <div class="chips shelf-chips" id="shelf-chips"></div>
+        <div class="section-head">
+          <span id="shelf-count"></span>
+          <button class="link-btn" data-act="sheet" data-arg="sort"><span id="shelf-sort-label"></span><i data-ic="down" class="ic-16"></i></button>
+        </div>
+        <div class="book-grid" id="book-grid"></div>
+      </div>
+    </section>
+
+    <!-- 标注（全书库） -->
+    <section class="tab" id="tab-notes">
+      <header class="page-head">
+        <div class="page-head-row">
+          <h1 class="head-title">标注</h1>
+          <div class="head-actions">
+            <button class="icon-btn" data-act="export-notes" aria-label="导出标注"><i data-ic="share"></i></button>
+          </div>
+        </div>
+        <div class="searchbar input-wrap">
+          <i data-ic="search"></i>
+          <input class="input" id="notes-search" type="search" placeholder="搜索标注内容" autocomplete="off">
+        </div>
+        <div class="chips" id="notes-chips"></div>
+      </header>
+      <div class="tab-scroll"><div class="note-list" id="note-list"></div></div>
+    </section>
+
+    <!-- 对话（全书库） -->
+    <section class="tab" id="tab-chats">
+      <header class="page-head">
+        <div class="page-head-row">
+          <h1 class="head-title">对话</h1>
+          <div class="head-actions">
+            <button class="btn sm primary" data-act="new-chat"><i data-ic="plus" class="ic-16"></i>新建</button>
+          </div>
+        </div>
+        <div class="searchbar input-wrap">
+          <i data-ic="search"></i>
+          <input class="input" id="chats-search" type="search" placeholder="搜索对话" autocomplete="off">
+        </div>
+      </header>
+      <div class="tab-scroll"><div class="chat-list" id="chat-list"></div></div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="tab" id="tab-settings">
+      <header class="page-head">
+        <div class="page-head-row">
+          <h1 class="head-title">设置</h1>
+        </div>
+      </header>
+      <div class="tab-scroll"><div class="settings-body" id="settings-body"></div></div>
+    </section>
+
+    <!-- 设置子页 -->
+    <section class="subpage" id="subpage">
+      <header class="sub-head">
+        <button class="icon-btn" data-act="sub-back" aria-label="返回"><i data-ic="back"></i></button>
+        <div class="sub-title" id="sub-title"></div>
+      </header>
+      <div class="sub-body" id="sub-body"></div>
+    </section>
+
+  </div>
+
+    <!-- ================= 阅读器 ================= -->
+    <section class="reader" id="reader">
+      <div class="r-main" id="r-main">
+
+        <header class="r-top" id="r-top">
+          <button class="icon-btn" data-act="reader-back" aria-label="回书架"><i data-ic="back"></i></button>
+          <div class="r-title">
+            <div class="r-title-main" id="r-title"></div>
+            <div class="r-title-sub" id="r-sub"></div>
+          </div>
+          <button class="icon-btn" data-act="search-open" aria-label="搜索全文"><i data-ic="search"></i></button>
+          <button class="icon-btn" data-act="reader-menu" aria-label="更多"><i data-ic="more"></i></button>
+        </header>
+
+        <div class="r-searchbar" id="r-searchbar" hidden>
+          <div class="input-wrap">
+            <i data-ic="search"></i>
+            <input class="input" id="r-search-input" type="search" placeholder="搜索全文" autocomplete="off">
+          </div>
+          <span class="r-search-count" id="r-search-count"></span>
+          <button class="icon-btn" data-act="search-prev" aria-label="上一个"><i data-ic="up"></i></button>
+          <button class="icon-btn" data-act="search-next" aria-label="下一个"><i data-ic="down"></i></button>
+          <button class="icon-btn" data-act="search-close" aria-label="关闭搜索"><i data-ic="close"></i></button>
+        </div>
+
+        <div class="r-stage" id="r-stage">
+          <div class="pager" id="pager"></div>
+          <div class="rect-layer" id="rect-layer" hidden></div>
+          <div class="rect-hint" id="rect-hint" hidden>
+            <i data-ic="rect" class="ic-16"></i><span>拖动框选区域，松手生成标注</span>
+            <button class="rect-hint-btn" data-act="rect-toggle">退出</button>
+          </div>
+          <div class="sel-bar" id="sel-bar" hidden>
+            <div class="sel-dots" id="sel-dots"></div>
+            <span class="sep"></span>
+            <button class="sel-btn" data-act="sel-quote"><i data-ic="quote"></i>引用</button>
+            <button class="sel-btn" data-act="sel-copy"><i data-ic="copy"></i>复制</button>
+            <button class="sel-btn" data-act="sel-speak"><i data-ic="headphones"></i>朗读</button>
+          </div>
+        </div>
+
+        <div class="mini" id="mini" hidden>
+            <button class="mini-main" data-act="sheet" data-arg="player">
+              <span class="mini-wave"><i></i><i></i><i></i></span>
+              <span class="mini-text">
+                <span class="mini-title" id="mini-title"></span>
+                <span class="mini-sent" id="mini-sent"></span>
+              </span>
+            </button>
+            <button class="icon-btn" data-act="tts-prev" aria-label="上一句"><i data-ic="prev" class="ic-18"></i></button>
+            <button class="icon-btn" data-act="tts-toggle" id="mini-play" aria-label="暂停"><i data-ic="pause" class="ic-18"></i></button>
+            <button class="icon-btn" data-act="tts-next" aria-label="下一句"><i data-ic="next" class="ic-18"></i></button>
+          </div>
+        <div class="scrub" id="scrub">
+            <span class="scrub-num" id="scrub-cur">1</span>
+            <div class="scrub-track" id="scrub-track">
+              <div class="scrub-fill" id="scrub-fill"></div>
+              <div class="scrub-ticks" id="scrub-ticks"></div>
+              <div class="scrub-thumb" id="scrub-thumb"></div>
+            </div>
+            <span class="scrub-num" id="scrub-total">1</span>
+        </div>
+        <div class="r-bottom" id="r-bottom">
+          <div class="r-tools" id="r-tools">
+            <button class="tool" data-tool="toc" data-act="tool"><i data-ic="tocTree"></i><span>目录</span></button>
+            <button class="tool" data-tool="notes" data-act="tool"><i data-ic="highlight"></i><span>标注</span></button>
+            <button class="tool" data-tool="tts" data-act="tool"><i data-ic="headphones"></i><span>朗读</span></button>
+            <button class="tool" data-tool="display" data-act="tool"><i data-ic="type"></i><span>显示</span></button>
+            <button class="tool tool-ai" data-tool="chat" data-act="tool"><i data-ic="sparkle"></i><span>对话</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="scrim" id="scrim" data-act="panel-close"></div>
+
+      <!-- 面板：手机=底部面板，平板=右侧停靠 -->
+      <aside class="panel" id="panel" data-kind="">
+        <div class="panel-grab" id="panel-grab"></div>
+        <header class="panel-head">
+          <div class="panel-tabs" id="panel-tabs">
+            <button data-kind="toc" data-act="panel-tab"><i data-ic="tocTree" class="ic-16"></i>目录</button>
+            <button data-kind="notes" data-act="panel-tab"><i data-ic="highlight" class="ic-16"></i>标注</button>
+            <button data-kind="display" data-act="panel-tab"><i data-ic="type" class="ic-16"></i>显示</button>
+            <button data-kind="chat" data-act="panel-tab"><i data-ic="sparkle" class="ic-16"></i>对话</button>
+          </div>
+          <div class="panel-title" id="panel-title"></div>
+          <div class="panel-actions" id="panel-actions"></div>
+          <button class="icon-btn" data-act="panel-close" aria-label="关闭"><i data-ic="close"></i></button>
+        </header>
+        <div class="panel-body" id="panel-body"></div>
+        <div class="panel-foot" id="panel-foot"></div>
+      </aside>
+    </section>
+
+  <!-- ================= 通用浮层 ================= -->
+  <div class="scrim scrim-app" id="scrim-app" data-act="close-overlays"></div>
+  <aside class="sheet" id="sheet" aria-hidden="true">
+    <div class="sheet-grab"></div>
+    <header class="sheet-head">
+      <div class="sheet-title" id="sheet-title"></div>
+      <button class="icon-btn" data-act="close-overlays" aria-label="关闭"><i data-ic="close"></i></button>
+    </header>
+    <div class="sheet-body" id="sheet-body"></div>
+  </aside>
+  <div class="menu-host" id="menu-host"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="js/icons.js"></script>
+<script src="js/data.js"></script>
+<script src="js/page.js"></script>
+<script src="js/mobile.js"></script>
+</body>
+</html>

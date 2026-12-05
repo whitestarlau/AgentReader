@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentReader · UI/UX 原型</title>
+<link rel="stylesheet" href="css/hub.css">
+</head>
+<body>
+
+<header class="h-top">
+  <div class="h-brand">
+    <span class="h-logo"><i data-ic="bookOpen"></i></span>
+    AgentReader <small>UI/UX 原型</small>
+  </div>
+  <div class="h-seg" role="tablist" aria-label="设备">
+    <button data-device="phone" class="is-on"><i data-ic="book"></i>手机</button>
+    <button data-device="tablet"><i data-ic="panelLeft"></i>平板</button>
+    <button data-device="desktop"><i data-ic="window"></i>桌面</button>
+    <button data-device="all"><i data-ic="split"></i>三端并排</button>
+  </div>
+  <span class="spacer"></span>
+  <a class="h-link" href="#docs"><i data-ic="file"></i>设计说明</a>
+  <a class="h-link" id="open-tab" href="mobile.html" target="_blank" rel="noopener"><i data-ic="external"></i>单独打开</a>
+</header>
+
+<div class="h-work">
+  <aside class="h-side" id="side"></aside>
+  <main class="h-stage" id="stage"></main>
+</div>
+
+<section class="h-docs" id="docs">
+  <h2>AgentReader 界面重设计</h2>
+  <p class="lede">
+    两套原型：<b>移动端一套</b>（手机与平板共用同一个文件，按宽度自动切换布局，所以平板不需要第三套 UI），
+    <b>桌面端一套</b>（鼠标、键盘、快捷键、右键、多选、状态栏、命令面板——这些在触屏布局里没有位置）。
+    两套共用同一套设计令牌、图标、封面与正文渲染，区别只在布局与密度。
+  </p>
+
+  <h3>1 · 设计原则</h3>
+  <div class="h-cards">
+    <div class="h-card"><span class="n">01</span><b>页面是主角</b><p>工具栏默认收起，点一下页面才出现。页面上下预留了工具栏的位置，所以收起/展开时文字不会重排。</p></div>
+    <div class="h-card"><span class="n">02</span><b>外壳跟随页面</b><p>白纸 / 护眼 / 夜间三套主题下，导航、面板、状态栏一起换色，不再出现「白纸配深色外壳」。</p></div>
+    <div class="h-card"><span class="n">03</span><b>拇指区优先</b><p>手机上高频操作在底部，低频的进溢出菜单；平板与桌面换成导轨、快捷键与右键菜单。</p></div>
+    <div class="h-card"><span class="n">04</span><b>AI 是伴随，不是目的地</b><p>手机上是底部面板（页面还在后面），平板与桌面是停靠侧栏。凡是要花钱、要等模型的动作统一用紫色。</p></div>
+    <div class="h-card"><span class="n">05</span><b>位置感优先于进度条</b><p>目录、章节面包屑、页码、标注锚点一起回答「我在哪」；百分比只是辅助。</p></div>
+  </div>
+
+  <h3>2 · 信息架构</h3>
+  <table class="h-table t-ia">
+    <thead><tr><th>　</th><th>手机 &lt;600</th><th>平板 ≥600（同一文件）</th><th>桌面</th></tr></thead>
+    <tbody>
+      <tr><td>主导航</td><td>底部 4 栏 + 悬浮「导入」</td><td>左侧导轨 + 顶部「导入」</td><td>书架窗口左侧边栏；阅读窗口无导航，只有返回</td></tr>
+      <tr><td>书架</td><td>继续阅读卡片 + 筛选 chips + 2 列网格</td><td>同上，3–5 列，标题与搜索同行</td><td>边栏 + 网格/列表 + 右侧检查器 + ⌘K</td></tr>
+      <tr><td>阅读</td><td>全屏页面 + 顶栏 + 底部工具栏（5 个工具）</td><td>页面 + 右侧停靠面板 + 底部悬浮工具胶囊</td><td>左栏（目录/标注/搜索/书签）+ 画布 + 右栏（AI）+ 状态栏</td></tr>
+      <tr><td>目录 / 标注 / 显示</td><td>底部面板</td><td>停靠面板的页签</td><td>左栏页签（显示在工具栏）</td></tr>
+      <tr><td>对话</td><td>底部面板（64%，可拖到全屏）</td><td>停靠面板</td><td>右栏</td></tr>
+      <tr><td>朗读</td><td>迷你条 → 播放器面板</td><td>悬浮迷你条 → 居中播放器</td><td>状态栏上方的朗读条</td></tr>
+      <tr><td>选中</td><td>浮动工具条：色点 / 引用 / 复制 / 朗读</td><td>同左</td><td>工具条 + 「解释」「翻译」直接发起对话</td></tr>
+      <tr><td>设置</td><td>分组列表 → 子页</td><td>同左，限制最大宽度</td><td>弹窗：左分类、右内容</td></tr>
+    </tbody>
+  </table>
+
+  <h3>3 · 与现状的差异（改动清单）</h3>
+  <p>现状指 <code>kmp/ui</code> 里现在的 Compose 界面。落点一栏写的是现有代码位置或建议的改动点。</p>
+  <table class="h-table t-diff">
+    <thead><tr><th>现状</th><th>改法</th><th>为什么 / 落点</th></tr></thead>
+    <tbody>
+      <tr><td><span class="h-tag fix">改</span> 外壳固定深色</td><td>外壳跟随阅读主题：三套 <code>ColorScheme</code>（白纸 / 护眼 / 夜间）</td><td>白纸页面配深色顶栏与面板，页面和外壳互相打架。<code>App.kt</code> 里写死的 <code>ShellBackground = 0xFF1E1E1E</code> + <code>darkColorScheme()</code> 换成按 <code>ReaderAppearanceTheme</code> 选配色</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 顶栏全是文字按钮</td><td>图标按钮 + 底部导航（书架 / 标注 / 对话 / 设置）+ 溢出菜单</td><td>「搜索 / 排序 / 设置 / 导入」四个文字按钮挤在顶栏，书名一长就被挤掉；高频操作不在拇指区。<code>ShelfScreen</code> / <code>ReaderScreen</code> 的 <code>TopAppBar</code></td></tr>
+      <tr><td><span class="h-tag fix">改</span> 阅读器顶栏常驻</td><td>沉浸式：点页面收起/展开；页面上下预留工具栏位置</td><td>手机上顶栏吃掉一行正文。<code>ReaderScreen</code> 的 <code>Scaffold</code> 改成 <code>Box</code> + 覆盖式栏 + <code>pointerInput</code> 点按切换</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 对话整屏替换阅读器</td><td>底部面板（手机）/ 停靠侧栏（平板、桌面），页面仍在</td><td><code>if (showChat) { ChatScreen(); return }</code> 让「边看边问」变成「离开书去聊天」，引用也看不到上下文</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 目录/搜索/标注/显示都是 <code>ModalBottomSheet</code></td><td>同一个面板组件按 <code>WindowSizeClass</code> 换容器：手机底部面板，平板与桌面停靠</td><td>桌面上从底部弹出的面板既反直觉又挡正文。<code>ReaderPanels.kt</code> 抽出内容，面板容器按宽度分支</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 朗读条是一排文字按钮</td><td>迷你条（上一句 / 暂停 / 下一句）+ 完整播放器（语速、引擎策略、正在出声的引擎）</td><td>「上一句 / 暂停 / 下一句 / 重头 / 停止」五个文字按钮在手机上必然溢出。<code>ReadAloudBar</code></td></tr>
+      <tr><td><span class="h-tag fix">改</span> 设置是 3 个 Tab 的长表单</td><td>分组列表 → 子页；同步有状态卡片与冲突处理；AI 有提供商预设与「测试连接」</td><td>三屏长表单没有层级，也看不出「现在连没连上」。<code>SyncScreen.kt</code></td></tr>
+      <tr><td><span class="h-tag fix">改</span> 书架只有网格</td><td>继续阅读卡片 + 筛选 chips（在读 / 未开始 / 已读完 / 仅云端）+ 排序 + 长按菜单 + 同步角标</td><td>12 本书以后「找上次那本」就要靠翻。<code>ShelfScreen</code> / <code>DocCell</code></td></tr>
+      <tr><td><span class="h-tag new">新增</span> 全书库「标注」「对话」</td><td>底部导航第 2、3 个目的地：跨书检索标注、按书看对话</td><td>现在标注只能在单本书的面板里看，跨书回顾没有入口</td></tr>
+      <tr><td><span class="h-tag new">新增</span> 标注笔记</td><td>每条标注可以写一段笔记，跟随标注同步</td><td>只有高亮没有想法，半年后想不起为什么标。现状 <code>Annotation</code> 没有备注字段</td></tr>
+      <tr><td><span class="h-tag new">新增</span> 书签</td><td>目录面板里的「书签」页签（桌面）</td><td>目录只能跳到章节开头，PDF 尤其不够用</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 矩形框选藏在 ⋮ 菜单</td><td>更多菜单里的显式入口 + 顶部提示条（可退出）</td><td>现状进入框选后只有一行小字提示，没有退出按钮</td></tr>
+      <tr><td><span class="h-tag fix">改</span> PDF 的「显示」只给一句说明</td><td>显示面板里直接给缩放控件，并说明「PDF 字号改不了」</td><td>现状 <code>DisplaySheet</code> 对 PDF 只显示一行字，用户得自己想到去 ⋮ 里找缩放</td></tr>
+      <tr><td><span class="h-tag fix">改</span> 视口底色固定深色</td><td>白纸 / 护眼主题下视口也用浅色，PDF 纸张带阴影浮在上面</td><td><code>ReaderAppearanceColors.viewportBackground()</code>：白纸主题下深色视口把页面衬得像一块白板</td></tr>
+      <tr><td><span class="h-tag keep">保留</span> 翻页方式、主题、字号、行距、字体、朗读引擎策略、@ 引用、导出格式</td><td>功能不变，只换呈现</td><td>这些已经齐了，原型只是把它们放到更容易找到的位置</td></tr>
+    </tbody>
+  </table>
+
+  <h3>4 · 设计令牌 → Compose 映射</h3>
+  <p>完整令牌在 <code>css/tokens.css</code>，每套主题一个 <code>[data-theme]</code> 块，语义名直接对应 Material 3 的 <code>ColorScheme</code> 角色。</p>
+  <table class="h-table t-token">
+    <thead><tr><th>语义（CSS 变量）</th><th>白纸 / 护眼 / 夜间</th><th>Compose</th></tr></thead>
+    <tbody>
+      <tr><td><code>--bg</code></td><td>#F7F5F1 / #EFE6D2 / #101113</td><td><code>colorScheme.background</code></td></tr>
+      <tr><td><code>--surface</code></td><td>#FFFFFF / #F6EEDD / #18191C</td><td><code>colorScheme.surface</code></td></tr>
+      <tr><td><code>--surface-2</code></td><td>#F1EEE9 / #E9DEC7 / #202226</td><td><code>colorScheme.surfaceVariant</code></td></tr>
+      <tr><td><code>--border</code></td><td>#E4E0D8 / #DCCFB3 / #2C2F35</td><td><code>colorScheme.outline</code></td></tr>
+      <tr><td><code>--text</code> / <code>--text-2</code> / <code>--text-3</code></td><td>#1C1B19 · #57534C · #8A857C（白纸）</td><td><code>onSurface</code> / <code>onSurfaceVariant</code> / 自定义 <code>onSurfaceMuted</code></td></tr>
+      <tr><td><code>--accent</code> / <code>--accent-soft</code> / <code>--on-accent</code></td><td>#0E7C6B · #DCF0EB · #FFFFFF（白纸）</td><td><code>primary</code> / <code>primaryContainer</code> / <code>onPrimary</code></td></tr>
+      <tr><td><code>--ai</code> / <code>--ai-soft</code></td><td>#5B5BD6 · #E6E6FB（白纸）</td><td><code>secondary</code> / <code>secondaryContainer</code>（建议单独命名 <code>Ai</code>）</td></tr>
+      <tr><td><code>--success</code> / <code>--warning</code> / <code>--danger</code></td><td>#2E9E6B · #B97A10 · #D5453B（白纸）</td><td>建议放进自定义 <code>ExtendedColors</code>，不要复用 <code>error</code></td></tr>
+      <tr><td><code>--page</code>（纸张）</td><td>#FFFFFF / #F4ECD8 / #111214</td><td>已有：<code>ReaderAppearanceColors.pageBackground()</code></td></tr>
+      <tr><td><code>--viewport</code>（纸张后面）</td><td>#EBE8E2 / #E3D8BE / #000000</td><td>已有但值要改：<code>viewportBackground()</code> 跟随主题</td></tr>
+      <tr><td><code>--hl-amber/green/sky/rose/violet</code></td><td>#FFC53D · #6FCB6A · #4FB3F6 · #F78FB3 · #B79CFF</td><td>标注色板；透明度按主题 42% / 50% / 34%</td></tr>
+      <tr><td>字号 <code>--t-11 … --t-34</code></td><td>11 / 12 / 13 / 14 / 15 / 16 / 18 / 22 / 28 / 34</td><td><code>Typography</code>：labelSmall … headlineLarge</td></tr>
+      <tr><td>间距 <code>--s-1 … --s-9</code></td><td>4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 56</td><td><code>dp</code>，4dp 基准</td></tr>
+      <tr><td>圆角 <code>--r-1 … --r-5</code></td><td>6 / 10 / 14 / 20 / 28</td><td><code>Shapes</code>：extraSmall / small / medium / large / extraLarge</td></tr>
+      <tr><td>触控目标 <code>--tap</code></td><td>44</td><td><code>minimumInteractiveComponentSize</code></td></tr>
+      <tr><td>阅读排版 <code>--read-size / --read-lh / --read-font</code></td><td>17px × 字号倍率 · 1.7 · 衬线</td><td>已有：<code>DocumentEngine.EpubTypography</code></td></tr>
+    </tbody>
+  </table>
+  <div class="h-swatches">
+    <div class="h-swatch"><i style="background:#0e7c6b"></i>品牌青<code>--accent #0E7C6B</code></div>
+    <div class="h-swatch"><i style="background:#4fd1be"></i>品牌青（夜间）<code>--accent #4FD1BE</code></div>
+    <div class="h-swatch"><i style="background:#5b5bd6"></i>AI 紫<code>--ai #5B5BD6</code></div>
+    <div class="h-swatch"><i style="background:#ffc53d"></i>高亮 · 琥珀<code>--hl-amber</code></div>
+    <div class="h-swatch"><i style="background:#6fcb6a"></i>高亮 · 草绿<code>--hl-green</code></div>
+    <div class="h-swatch"><i style="background:#4fb3f6"></i>高亮 · 天蓝<code>--hl-sky</code></div>
+    <div class="h-swatch"><i style="background:#f78fb3"></i>高亮 · 玫瑰<code>--hl-rose</code></div>
+    <div class="h-swatch"><i style="background:#b79cff"></i>高亮 · 堇紫<code>--hl-violet</code></div>
+  </div>
+
+  <h3>5 · 组件清单</h3>
+  <table class="h-table t-comp">
+    <thead><tr><th>原型里的东西</th><th>建议的 Composable</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>.btn</code> 系列</td><td><code>ArButton</code> / <code>ArTextButton</code></td><td>五种语气：primary / outline / ghost / danger / ai</td></tr>
+      <tr><td><code>.icon-btn</code></td><td><code>ArIconButton</code></td><td>40dp 圆形，触屏上放到 44dp</td></tr>
+      <tr><td><code>.chip</code> / <code>.seg</code></td><td><code>FilterChip</code> / <code>SegmentedButton</code></td><td>筛选与版式切换</td></tr>
+      <tr><td><code>.rows</code> / <code>.row</code></td><td><code>SettingsRow</code></td><td>图标 + 标题 + 值 + 箭头，设置页统一用</td></tr>
+      <tr><td><code>.cover</code></td><td><code>BookCover</code></td><td>占位封面（渐变 + 纹理 + 书名）；真实封面没加载出来时也用它</td></tr>
+      <tr><td><code>.hero</code></td><td><code>ContinueReadingCard</code></td><td>书架顶部「继续阅读」</td></tr>
+      <tr><td><code>.note-card</code> / <code>.p-note</code></td><td><code>AnnotationRow</code></td><td>左边色条 + 引文 + 位置 + 操作</td></tr>
+      <tr><td><code>.panel</code>（底部面板 / 停靠面板）</td><td><code>ReaderPanel</code></td><td>内容与容器分离：容器按 <code>WindowSizeClass</code> 选 <code>ModalBottomSheet</code> 或侧栏</td></tr>
+      <tr><td><code>.r-top</code> / <code>.r-bottom</code></td><td><code>ReaderBars</code></td><td>覆盖式顶栏 + 底栏，沉浸式切换</td></tr>
+      <tr><td><code>.scrub</code></td><td><code>PageScrubber</code></td><td>可拖动的进度条，拖动时显示章节标题</td></tr>
+      <tr><td><code>.tool</code> ×5</td><td><code>ReaderToolBar</code></td><td>目录 / 标注 / 朗读 / 显示 / 对话；平板上变胶囊</td></tr>
+      <tr><td><code>.sel-bar</code></td><td><code>SelectionToolbar</code></td><td>跟随选区定位；高亮色点 + 引用 / 复制 / 朗读</td></tr>
+      <tr><td><code>.mini</code> / <code>.player</code></td><td><code>ReadAloudMini</code> / <code>ReadAloudSheet</code></td><td>朗读的两种形态</td></tr>
+      <tr><td><code>.msg</code> / <code>.tool-chip</code> / <code>.cite-chip</code></td><td><code>ChatMessage</code> / <code>ToolChip</code> / <code>CitationChip</code></td><td>对话消息的三种零件</td></tr>
+      <tr><td><code>.ctx-chip</code> / <code>.mention</code></td><td><code>ContextChips</code> / <code>MentionPopup</code></td><td>上下文开关与 @ 联想</td></tr>
+      <tr><td><code>.switch</code> / <code>.range</code> / <code>.field</code></td><td>Material 3 <code>Switch</code> / <code>Slider</code> / <code>OutlinedTextField</code></td><td>直接用 M3，只改配色</td></tr>
+      <tr><td><code>.toast</code> / <code>.menu</code> / <code>.empty</code></td><td><code>Snackbar</code> / <code>DropdownMenu</code> / <code>EmptyState</code></td><td>空状态要带一句「下一步做什么」</td></tr>
+    </tbody>
+  </table>
+
+  <h3>6 · 怎么跑、怎么用</h3>
+  <ul>
+    <li><b>直接双击 <code>index.html</code></b> 就能看：纯静态 HTML/CSS/JS，没有构建步骤，没有外部依赖（不引 CDN、字体、图片）。</li>
+    <li>或者起一个本地服务：<code>cd kmp/design &amp;&amp; python3 -m http.server 8080</code>，然后打开 <code>http://localhost:8080/</code>。</li>
+    <li>左侧「屏幕与状态」点一条就切到对应界面；下方「主题」切换三套配色；顶部切换设备；「三端并排」同时看三端。</li>
+    <li>手机与平板是同一个 <code>mobile.html</code>：把浏览器窗口拖到 600px 以上（或在 DevTools 里选平板尺寸），它会自己切到平板布局。</li>
+    <li>原型里的交互是真的：翻页、选中高亮、矩形框选、搜索、朗读（按句高亮并自动翻页）、对话（流式输出、@ 引用）、导入、同步冲突处理、设置。</li>
+    <li>每个状态都有名字，可以直接写进地址栏：<code>mobile.html#chat</code>、<code>mobile.html#settings-sync</code>、<code>desktop.html#cmdk</code>。</li>
+  </ul>
+  <div class="h-note">
+    <b>原型不包含的东西：</b>真实数据、真实 PDF/EPUB 渲染、真实模型与语音引擎——书、标注、对话、朗读都是示例数据。
+    原型只用来确认界面结构、交互与视觉方向；确认后再按第 3、4、5 节的清单落到 Compose。
+    浏览器要求：<code>color-mix()</code>、容器查询单位（封面字号）——Chrome / Edge 111+、Safari 16.2+、Firefox 113+。
+  </div>
+</section>
+
+<script src="js/icons.js"></script>
+<script src="js/hub.js"></script>
+</body>
+</html>
