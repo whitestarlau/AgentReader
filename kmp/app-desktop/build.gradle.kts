@@ -40,11 +40,19 @@ compose.desktop {
             description = "AgentReader — AI 辅助的 PDF/EPUB 阅读器"
             vendor = "AgentReader"
             // Signing/notarization stays deferred (docs/kmp-plan.md D5).
+            //
+            // The icons are generated from branding/icon-1024.png by tools/make-icons.py. Without
+            // them jpackage quietly ships Compose's default logo, which is not this app.
             macOS {
                 bundleID = "com.agentreader.app"
+                iconFile.set(rootProject.file("branding/icon.icns"))
             }
             windows {
                 upgradeUuid = "0f2d1c1e-7a1e-4a67-9a1a-3a1f6f2b9c11"
+                iconFile.set(rootProject.file("branding/icon.ico"))
+            }
+            linux {
+                iconFile.set(rootProject.file("branding/icon-512.png"))
             }
         }
     }

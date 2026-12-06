@@ -1,5 +1,6 @@
 package com.agentreader.mobile.desktop
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -37,6 +38,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.rememberWindowState
 import com.agentreader.mobile.ai.AiConfig
 import com.agentreader.mobile.ai.WebSearchConfig
@@ -79,6 +82,7 @@ private val HEADLESS_FLAGS =
 
 fun main(args: Array<String>) {
     val headless = args.any { it in HEADLESS_FLAGS }
+    if (!headless) installTaskbarIcon()
     val stored = if (headless) null else HostConfig.read()
     val choice = if (headless) DataDirectory(dataDir()) else chooseDataDirectory(chosen = stored)
     val dataDir = choice.path
@@ -271,6 +275,9 @@ fun main(args: Array<String>) {
 
         Window(
             onCloseRequest = { exitProcess(0) },
+            // Windows/Linux take the window icon from here. macOS ignores it and uses the bundle's
+            // icns, which packaging supplies; `installTaskbarIcon()` covers a plain `gradlew run`.
+            icon = appWindowIcon(),
             title = state.opened?.meta?.displayTitle()?.let { "$it — AgentReader" } ?: "AgentReader",
             state = windowState,
             onPreviewKeyEvent = handleKey,
@@ -961,6 +968,40 @@ private fun readOnlyMessage(dataDir: Path): String =
  * macOS `~/Library/Application Support/AgentReader`, Windows `%APPDATA%\AgentReader`,
  * Linux `~/.config/AgentReader`. `AGENTREADER_DATA_DIR` overrides it for tests.
  */
+/**
+ * The window icon, generated into `src/main/resources/icon.png` by `tools/make-icons.py`.
+ *
+ * Missing is survivable: an invisible icon is a cosmetic problem, a thrown one is a window that
+ * never opens. `BrandingTest` is what actually guarantees the file ships.
+ */
+@Composable
+private fun appWindowIcon(): Painter? {
+    // A composable call cannot sit inside runCatching (the lambda is not @Composable), so the
+    // lookup is checked first and the painter is only asked for when the file is actually there.
+    val present = remember { object {}.javaClass.getResource("/icon.png") != null }
+    return if (present) painterResource("icon.png") else null
+}
+
+/**
+ * The dock/taskbar icon for an unpackaged run.
+ *
+ * `jpackage` bakes branding/icon.icns into the bundle, but `./run.sh` starts a bare JVM, and the Dock
+ * then shows the Java launcher's coffee cup — which is what made the mobile-first rebuild look like a
+ * different product in the Dock. AWT's Taskbar is the only cross-launcher hook; on systems without
+ * one it throws, so the whole thing is best-effort.
+ */
+private fun installTaskbarIcon() {
+    val failure = runCatching {
+        val stream = object {}.javaClass.getResourceAsStream("/icon.png")
+            ?: error("classpath 里没有 /icon.png")
+        val image = stream.use { javax.imageio.ImageIO.read(it) } ?: error("icon.png 解不出来")
+        java.awt.Taskbar.getTaskbar().setIconImage(image)
+    }.exceptionOrNull()
+    // Not fatal (the packaged bundle gets its icon from Info.plist), but a silent failure here is
+    // exactly how "the Dock shows the Java coffee cup" would come back unnoticed.
+    failure?.let { System.err.println("[AgentReader] Dock 图标没设上：${it.message}") }
+}
+
 fun dataDir(): Path =
     System.getenv("AGENTREADER_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { Paths.get(it) }
         ?: platformDataDir()

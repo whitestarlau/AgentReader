@@ -168,6 +168,27 @@ AGENTREADER_DEV_HOME=$PWD/.dev-home     # 作为 -Duser.home 传给 app JVM
 AGENTREADER_DATA_DIR=$PWD/.desktop-test # 用书库副本，别动真实数据
 ```
 
+## 图标
+
+三端的应用图标都从同一张母版生成，母版是 `branding/icon-1024.png`（Electron 版
+`packages/app/build/icon.png` 的副本，两版看起来才是同一个产品）：
+
+```bash
+python3 tools/make-icons.py          # 重新生成下面这些
+python3 tools/make-icons.py --check  # 只报告缺了什么，不写文件
+```
+
+| 产物 | 用在哪 |
+| --- | --- |
+| `branding/icon.icns` | macOS 打包（`macOS.iconFile`），Dock / 访达里的图标 |
+| `branding/icon.ico` | Windows 安装包（16–256 多尺寸） |
+| `branding/icon-512.png` | Linux 打包 |
+| `app-desktop/src/main/resources/icon.png` | `./run.sh` 直接跑时的窗口图标 + Dock（`Taskbar.setIconImage`），不然 Dock 里是 Java 的咖啡杯 |
+| `app-android/src/main/res/mipmap-*` | 桌面图标：`ic_launcher`（旧式 PNG）+ `ic_launcher_foreground` + `mipmap-anydpi-v26/ic_launcher.xml`（自适应） |
+| `app-ios/iosApp/Assets.xcassets/AppIcon.appiconset` | iOS/iPadOS 图标（21 个尺寸，铺白底，App Store 不接受透明） |
+
+换了母版就重跑一次脚本，把生成的差分一起提交；不要手改生成出来的文件。
+
 ## 本地 WebDAV 验证
 
 `tools/dav-server.py` 是一个只用于本地验证的小型 WebDAV 服务（PROPFIND/GET/PUT/DELETE/MKCOL/MOVE）：

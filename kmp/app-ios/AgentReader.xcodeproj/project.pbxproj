@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A20000000000000000000013 /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000012 /* iOSApp.swift */; };
 		A20000000000000000000015 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014 /* ContentView.swift */; };
+		A20000000000000000000019 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* Assets.xcassets */; };
 		A20000000000000000000018 /* AgentReaderKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* AgentReaderKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -17,6 +18,7 @@
 		A20000000000000000000012 /* iOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSApp.swift; sourceTree = "<group>"; };
 		A20000000000000000000014 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A20000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A2000000000000000000001A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000017 /* AgentReaderKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AgentReaderKit.framework; path = ../ui/build/bin/iosSimulatorArm64/debugFramework/AgentReaderKit.framework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -55,6 +57,7 @@
 				A20000000000000000000012 /* iOSApp.swift */,
 				A20000000000000000000014 /* ContentView.swift */,
 				A20000000000000000000016 /* Info.plist */,
+				A2000000000000000000001A /* Assets.xcassets */,
 			);
 			path = iosApp;
 			sourceTree = "<group>";
@@ -117,6 +120,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A20000000000000000000019 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -173,6 +177,7 @@
 		A20000000000000000000034 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_IDENTITY = "";
@@ -204,6 +209,7 @@
 		A20000000000000000000035 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_IDENTITY = "";
