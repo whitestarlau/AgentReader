@@ -89,6 +89,10 @@ fun AgentReaderApp(
     initialTab: String? = null,
     /** Which settings sub-page to open first ("library", "appearance", …); null opens the list. */
     initialSettingsPage: String? = null,
+    /** A book id to select on the shelf, so the desktop inspector is not empty in screenshots. */
+    initialShelfSelection: String? = null,
+    /** Shared with the host so ⌘K can open the palette that this composable draws. */
+    appCommands: AppCommands? = null,
     /** Where this run keeps its library; null hides the storage section in 设置 → 本机书库. */
     dataDirectory: DataDirectoryInfo? = null,
     /** Opens a folder picker; the host stores the choice and asks for a restart. */
@@ -189,6 +193,7 @@ fun AgentReaderApp(
                             },
                             onPickFile = onPickFile,
                             docCount = state.docs.size,
+                            onPalette = appCommands?.let { commands -> { commands.openPalette() } },
                         ) {
                             when (tab) {
                                 AppTab.Shelf -> ShelfScreen(
@@ -196,6 +201,7 @@ fun AgentReaderApp(
                                     covers = covers,
                                     onPickFile = onPickFile,
                                     shelfSettings = appearanceSettings,
+                                    initialSelection = initialShelfSelection,
                                 )
 
                                 AppTab.Notes -> NotesScreen(
@@ -241,6 +247,24 @@ fun AgentReaderApp(
                             CircularProgressIndicator()
                         }
                     }
+                    if (appCommands?.paletteOpen == true) {
+                        CommandPalette(
+                            entries = paletteEntries(
+                                state = state,
+                                tab = tab,
+                                onTab = { next -> tab = next },
+                                onPickFile = onPickFile,
+                                onTheme = {
+                                    val themes = ReaderAppearanceTheme.entries
+                                    val next = themes[(themes.indexOf(appearance.theme) + 1) % themes.size]
+                                    changeAppearance(appearance.copy(theme = next))
+                                },
+                                themeLabel = appearance.theme.label,
+                            ),
+                            onDismiss = { appCommands.closePalette() },
+                        )
+                    }
+
                     state.error?.let { message ->
                         Surface(
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
@@ -271,6 +295,8 @@ private fun AppShell(
     onTab: (AppTab) -> Unit,
     onPickFile: () -> Unit,
     docCount: Int,
+    /** Desktop-only: the ⌘K hint row in the sidebar. */
+    onPalette: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val width = LocalArWidth.current
@@ -303,6 +329,7 @@ private fun AppShell(
                 onTab = onTab,
                 onPickFile = onPickFile,
                 docCount = docCount,
+                onPalette = onPalette,
                 content = content,
             )
         }

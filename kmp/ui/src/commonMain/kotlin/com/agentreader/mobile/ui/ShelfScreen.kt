@@ -2,6 +2,8 @@ package com.agentreader.mobile.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +58,8 @@ fun ShelfScreen(
     onPickFile: () -> Unit,
     shelfSettings: SettingsFile?,
     modifier: Modifier = Modifier,
+    /** Screenshot / deep-link entry: preselect a book so the desktop inspector has something to show. */
+    initialSelection: String? = null,
 ) {
     val width = LocalArWidth.current
     var query by remember { mutableStateOf("") }
@@ -62,6 +67,13 @@ fun ShelfScreen(
     var filter by remember { mutableStateOf(ShelfFilter.All) }
     var sortMenu by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<DocMeta?>(null) }
+    var view by remember {
+        mutableStateOf(shelfSettings?.let { ShelfPreference.readView(it) } ?: ShelfView.Grid)
+    }
+    // The desktop window has room for an inspector, so a single click selects and a double click
+    // opens; phones and tablets keep "tap it, it opens".
+    val isDesktop = width == ArWidth.Desktop
+    var selectedId by remember { mutableStateOf(initialSelection) }
 
     // `hasOriginal` touches the file system, so resolve cloud-only books once per shelf change
     // instead of once per filter per recomposition.
@@ -88,6 +100,13 @@ fun ShelfScreen(
             isCloudOnly = isCloudOnly,
         ).size
     }
+    val selected = remember(visible, selectedId) { visible.firstOrNull { it.id == selectedId } }
+    val selectedCloudOnly = selected?.let { it.id in cloudOnlyIds } ?: false
+    val selectedAnnotations = remember(selected?.id) {
+        selected?.let { meta ->
+            runCatching { state.engine.library.annotations(meta.id) }.getOrDefault(emptyList())
+        } ?: emptyList()
+    }
     val continueReading = remember(state.docs, query, filter) {
         if (query.isNotBlank() || filter != ShelfFilter.All) {
             null
@@ -110,9 +129,15 @@ fun ShelfScreen(
         return
     }
 
+    Row(modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f).fillMaxHeight()) {
     LazyVerticalGrid(
-        columns = if (width == ArWidth.Phone) GridCells.Fixed(2) else GridCells.Adaptive(150.dp),
-        modifier = modifier.fillMaxSize(),
+        columns = when {
+            view == ShelfView.List -> GridCells.Fixed(1)
+            width == ArWidth.Phone -> GridCells.Fixed(2)
+            else -> GridCells.Adaptive(150.dp)
+        },
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -120,13 +145,23 @@ fun ShelfScreen(
             bottom = if (width == ArWidth.Phone) 112.dp else 40.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(if (width == ArWidth.Phone) 16.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        // Rows are stacked lists of one line each; covers need the airy spacing, rows do not.
+        verticalArrangement = Arrangement.spacedBy(if (view == ShelfView.List) 6.dp else 22.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ArPageHead(
                 title = "书架",
                 subtitle = if (state.docs.isNotEmpty()) "共 ${state.docs.size} 本 · ${countFor(filter)} 本显示" else null,
                 actions = {
+                    ArIconButton(
+                        if (view == ShelfView.List) ArIcon.Grid else ArIcon.Rows,
+                        if (view == ShelfView.List) "网格视图" else "列表视图",
+                        onClick = {
+                            val next = if (view == ShelfView.List) ShelfView.Grid else ShelfView.List
+                            view = next
+                            shelfSettings?.let { ShelfPreference.writeView(it, next) }
+                        },
+                    )
                     ArIconButton(ArIcon.Sort, "排序", onClick = { sortMenu = true })
                     Box {
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -209,16 +244,60 @@ fun ShelfScreen(
         } else {
             items(visible, key = { it.id }) { meta ->
                 val cloudOnly = meta.id in cloudOnlyIds
-                BookCell(
-                    meta = meta,
-                    cloudOnly = cloudOnly,
-                    cover = if (cloudOnly) null else covers.peek(meta.id),
-                    onRequestCover = { if (!cloudOnly) covers.request(meta.id) },
-                    onOpen = { state.open(meta.id) },
-                    onDelete = { pendingDelete = meta },
-                )
+                val itemSelected = meta.id == selectedId
+                val open = { state.open(meta.id) }
+                val select = {
+                    if (isDesktop) selectedId = meta.id else state.open(meta.id)
+                }
+                if (view == ShelfView.List) {
+                    BookRow(
+                        meta = meta,
+                        cloudOnly = cloudOnly,
+                        selected = itemSelected,
+                        cover = if (cloudOnly) null else covers.peek(meta.id),
+                        onRequestCover = { if (!cloudOnly) covers.request(meta.id) },
+                        onOpen = open,
+                        onSelect = select,
+                        onDelete = { pendingDelete = meta },
+                    )
+                } else {
+                    BookCell(
+                        meta = meta,
+                        cloudOnly = cloudOnly,
+                        selected = itemSelected,
+                        cover = if (cloudOnly) null else covers.peek(meta.id),
+                        onRequestCover = { if (!cloudOnly) covers.request(meta.id) },
+                        onOpen = open,
+                        onSelect = select,
+                        onDelete = { pendingDelete = meta },
+                    )
+                }
             }
         }
+    }
+
+    }
+
+    if (isDesktop) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(1.dp)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+        )
+        DesktopShelfInspector(
+            meta = selected,
+            cloudOnly = selectedCloudOnly,
+            annotations = selectedAnnotations,
+            totalBooks = state.docs.size,
+            readingBooks = state.docs.count { it.positionUpdatedAt != null && !it.isFinished() },
+            cover = selected?.let { covers.peek(it.id) },
+            onRequestCover = { selected?.let { covers.request(it.id) } },
+            onOpen = { selected?.let { state.open(it.id) } },
+            onDelete = { selected?.let { pendingDelete = it } },
+            modifier = Modifier.width(300.dp).fillMaxHeight(),
+        )
+    }
     }
 
     pendingDelete?.let { meta ->
@@ -307,9 +386,11 @@ private fun ContinueReadingCard(
 private fun BookCell(
     meta: DocMeta,
     cloudOnly: Boolean,
+    selected: Boolean,
     cover: androidx.compose.ui.graphics.ImageBitmap?,
     onRequestCover: () -> Unit,
     onOpen: () -> Unit,
+    onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -318,12 +399,25 @@ private fun BookCell(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.72f)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .combinedClickable(onClick = onSelect, onDoubleClick = onOpen),
+        ) {
             BookCover(
                 meta = meta,
                 bitmap = if (cloudOnly) null else cover,
                 modifier = Modifier.fillMaxSize().clip(MaterialTheme.shapes.small),
             )
+            if (selected) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.small)
+                        .border(2.5.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small),
+                )
+            }
             if (cloudOnly) {
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     ArIconBadge(ArIcon.Cloud, LocalArColors.current.info)
@@ -381,5 +475,86 @@ private fun BookCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * The list view of the shelf: one row per book, with room for the title, a progress rail and the
+ * same ⋮ menu as the covers. It exists because a 1280dp desktop window fits far more titles in rows.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookRow(
+    meta: DocMeta,
+    cloudOnly: Boolean,
+    selected: Boolean,
+    cover: androidx.compose.ui.graphics.ImageBitmap?,
+    onRequestCover: () -> Unit,
+    onOpen: () -> Unit,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(meta.id, cloudOnly) { if (!cloudOnly) onRequestCover() }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (selected) colors.primaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onSelect, onDoubleClick = onOpen)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        BookCover(
+            meta = meta,
+            bitmap = if (cloudOnly) null else cover,
+            modifier = Modifier.width(40.dp).aspectRatio(0.72f),
+            showTitle = false,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                meta.displayTitle(),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "${meta.ext?.uppercase() ?: "文档"} · ${if (cloudOnly) "仅云端" else meta.lastReadLabel()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) colors.onPrimaryContainer.copy(alpha = 0.75f) else LocalArColors.current.textMuted,
+                    maxLines = 1,
+                )
+                if (!cloudOnly && meta.positionUpdatedAt != null) {
+                    ArProgressBar(meta.progressFraction(), Modifier.width(90.dp))
+                }
+            }
+        }
+        if (!cloudOnly) {
+            Text(
+                "${(meta.progressFraction() * 100).toInt()}%",
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+        Box {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).clickable { menu = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                ArIconGlyph(ArIcon.More, Modifier.size(16.dp), LocalArColors.current.textMuted, 2.2f)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("打开") }, onClick = { menu = false; onOpen() })
+                DropdownMenuItem(text = { Text("删除") }, onClick = { menu = false; onDelete() })
+            }
+        }
     }
 }

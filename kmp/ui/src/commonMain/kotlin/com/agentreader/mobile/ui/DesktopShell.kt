@@ -1,7 +1,9 @@
 package com.agentreader.mobile.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
@@ -22,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.agentreader.mobile.engine.Annotation
+import com.agentreader.mobile.engine.DocMeta
 import io.github.yuroyami.kitepdf.compose.KiteDocLayout
 
 /**
@@ -45,10 +53,11 @@ internal fun DesktopAppShell(
     onTab: (AppTab) -> Unit,
     onPickFile: () -> Unit,
     docCount: Int,
+    onPalette: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        DesktopSidebar(tab, onTab, onPickFile)
+        DesktopSidebar(tab, onTab, onPickFile, onPalette)
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
             DesktopStatusBar(
@@ -65,6 +74,7 @@ private fun DesktopSidebar(
     tab: AppTab,
     onTab: (AppTab) -> Unit,
     onPickFile: () -> Unit,
+    onPalette: (() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxHeight()) {
         Column(
@@ -110,6 +120,9 @@ private fun DesktopSidebar(
                 Modifier.fillMaxWidth().height(1.dp)
                     .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
             )
+            onPalette?.let { openPalette ->
+                DesktopSideButton(ArIcon.Search, "命令", "⌘K", openPalette)
+            }
             DesktopSideButton(ArIcon.Plus, "导入", "⌘I", onPickFile)
             DesktopSideButton(
                 ArIcon.Settings,
@@ -537,3 +550,177 @@ internal fun DesktopColumnDivider() {
     )
 }
 
+/**
+ * Right column of the desktop shelf: what the selected book is, how far into it you are, and what
+ * you can do next. The prototype's reason for it is that a mouse has a whole window to hover over
+ * but a grid of covers says nothing about a book that has never been opened.
+ *
+ * Without a selection it shows the library's shape instead of an empty panel.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DesktopShelfInspector(
+    meta: DocMeta?,
+    cloudOnly: Boolean,
+    annotations: List<Annotation>,
+    totalBooks: Int,
+    readingBooks: Int,
+    cover: ImageBitmap?,
+    onRequestCover: () -> Unit,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ar = LocalArColors.current
+    Column(
+        modifier
+            .background(colors.surface)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
+    ) {
+        if (meta == null) {
+            Text("书架概览", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "点一本书查看详情，双击封面直接开始阅读。",
+                style = MaterialTheme.typography.bodySmall,
+                color = ar.textMuted,
+            )
+            Spacer(Modifier.height(2.dp))
+            InspectRow("全部书籍", "$totalBooks 本")
+            InspectRow("在读", "$readingBooks 本")
+            InspectRow("未开始", "${(totalBooks - readingBooks).coerceAtLeast(0)} 本")
+            return@Column
+        }
+
+        LaunchedEffect(meta.id) { onRequestCover() }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BookCover(
+                meta = meta,
+                bitmap = cover,
+                modifier = Modifier.width(76.dp).aspectRatio(0.72f),
+                showTitle = false,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    meta.displayTitle(),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InspectorPill(
+                        text = meta.ext?.uppercase() ?: "文档",
+                        color = ar.textMuted,
+                    )
+                    if (cloudOnly) InspectorPill("仅云端", ar.info)
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArButton(
+                "打开",
+                onOpen,
+                modifier = Modifier.weight(1f),
+                tone = ArButtonTone.Primary,
+                size = ArButtonSize.Small,
+                icon = ArIcon.Book,
+            )
+            ArButton(
+                "删除",
+                onDelete,
+                tone = ArButtonTone.Ghost,
+                size = ArButtonSize.Small,
+                icon = ArIcon.Trash,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "阅读进度 · ${meta.lastReadLabel()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ar.textMuted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${(meta.progressFraction() * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            ArProgressBar(meta.progressFraction(), Modifier.fillMaxWidth(), height = 4.dp)
+        }
+
+        ArDivider()
+
+        InspectRow("格式", if (meta.ext?.lowercase() == "epub") "EPUB · 可调字号" else "PDF · 固定版式")
+        InspectRow("标注", "${annotations.size} 条")
+        InspectRow("上次阅读", meta.lastReadLabel())
+
+        ArDivider()
+
+        Text("最近标注", style = MaterialTheme.typography.labelSmall, color = ar.textMuted)
+        if (annotations.isEmpty()) {
+            Text(
+                "这本书还没有标注。选中文字后会出现高亮与对话的工具条。",
+                style = MaterialTheme.typography.bodySmall,
+                color = ar.textFaint,
+            )
+        } else {
+            for (annotation in annotations.takeLast(3).reversed()) {
+                val quote = annotation.text?.trim().orEmpty()
+                if (quote.isEmpty()) continue
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(colors.surfaceVariant)
+                        .padding(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        quote,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "第 ${annotation.page} 页",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ar.textFaint,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun InspectRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+            modifier = Modifier.weight(1f),
+        )
+        Text(value, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun InspectorPill(text: String, color: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}

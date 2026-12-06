@@ -6,6 +6,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,8 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -144,6 +146,15 @@ fun ReaderScreen(
             webSearchConfig = webSearchConfig,
         )
     }
+
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    /** 解释 / 翻译: ask the document's chat straight away, with the passage quoted. */
+    val askAbout: (String) -> Unit = { question ->
+        panel = ReaderPanel.Chat
+        desktopChatOpen = true
+        chatController.send(question)
+    }
+
 
     DisposableEffect(commands, doc.meta.id) {
         commands?.attach(
@@ -315,12 +326,37 @@ fun ReaderScreen(
                 overlay = { overlayState ->
                     KiteSelectionMenu(
                         state = overlayState,
-                        items = listOf(
-                            KiteSelectionMenuItem("引用到对话") { selection ->
-                                quoteForChat = selection.text
-                                panel = ReaderPanel.Chat
-                            },
-                        ),
+                        items = buildList {
+                            add(
+                                KiteSelectionMenuItem("复制") { selection ->
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(selection.text))
+                                },
+                            )
+                            add(
+                                KiteSelectionMenuItem("引用到对话") { selection ->
+                                    quoteForChat = selection.text
+                                    panel = ReaderPanel.Chat
+                                    desktopChatOpen = true
+                                },
+                            )
+                            // 朗读选中文本 speaks once and leaves the page cursor alone.
+                            ttsController?.let { controller ->
+                                add(KiteSelectionMenuItem("朗读") { selection -> controller.speakOnce(selection.text) })
+                            }
+                            // Phones keep the bar short; a docked panel has room for the two AI verbs.
+                            if (width != ArWidth.Phone) {
+                                add(
+                                    KiteSelectionMenuItem("解释") { selection ->
+                                        askAbout("请解释这段话：\n\n「${selection.text}」")
+                                    },
+                                )
+                                add(
+                                    KiteSelectionMenuItem("翻译") { selection ->
+                                        askAbout("翻译这段话（中文翻成英文，其它语言翻成中文），只给译文：\n\n「${selection.text}」")
+                                    },
+                                )
+                            }
+                        },
                         highlightColors = listOf(defaultHighlightColor()),
                         onHighlightColorPicked = { selection, _ ->
                             addHighlight(doc, state.engine, annotations, view, selection, state::reportError)
@@ -477,66 +513,72 @@ fun ReaderScreen(
                         enter = fadeIn() + slideInVertically { it },
                         exit = fadeOut() + slideOutVertically { it },
                     ) {
-                        Column {
-                            val total = view.knownPageCount.coerceAtLeast(1)
-                        val current = (view.currentPage + 1).coerceIn(1, total)
-                        if (scrubValue > total - 1f || scrubValue < 0f) scrubValue = (current - 1).toFloat()
-                        Row(
+                        // Tablet keeps the page's corners: the scrubber and the tools float as two
+                        // capsules, like the prototype's 平板 layout. A phone sticks them to the edge.
+                        val floating = width == ArWidth.Tablet
+                        Column(
                             Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
-                                .padding(horizontal = 14.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .then(if (floating) Modifier.padding(bottom = 22.dp) else Modifier),
+                            horizontalAlignment = if (floating) Alignment.CenterHorizontally else Alignment.Start,
+                            verticalArrangement = if (floating) Arrangement.spacedBy(14.dp) else Arrangement.Top,
                         ) {
-                            Text(
-                                "$current",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LocalArColors.current.textMuted,
-                            )
-                            Slider(
-                                value = scrubValue.coerceIn(0f, (total - 1).toFloat()),
-                                onValueChange = { scrubValue = it },
-                                onValueChangeFinished = {
-                                    scope.launch { view.scrollToPage(scrubValue.toInt().coerceIn(0, total - 1)) }
-                                },
-                                valueRange = 0f..((total - 1).coerceAtLeast(1)).toFloat(),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    activeTickColor = Color.Transparent,
-                                    inactiveTickColor = Color.Transparent,
-                                ),
-                                modifier = Modifier.weight(1f).height(26.dp),
-                            )
-                            Text(
-                                "$total",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LocalArColors.current.textMuted,
-                            )
-                        }
-                        ReaderToolBar(
-                            selected = panel,
-                            hasTts = ttsController != null,
-                            onToc = { panel = if (panel == ReaderPanel.Toc) ReaderPanel.None else ReaderPanel.Toc },
-                            onAnnotations = {
-                                panel = if (panel == ReaderPanel.Annotations) ReaderPanel.None else ReaderPanel.Annotations
-                            },
-                            onReadAloud = {
-                                val controller = ttsController
-                                if (controller != null) {
-                                    if (controller.status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) {
-                                        controller.start()
-                                    }
-                                    panel = ReaderPanel.Player
+                            val total = view.knownPageCount.coerceAtLeast(1)
+                            val current = (view.currentPage + 1).coerceIn(1, total)
+                            if (scrubValue > total - 1f || scrubValue < 0f) scrubValue = (current - 1).toFloat()
+                            val onScrub: (Float) -> Unit = { scrubValue = it }
+                            val onCommit: () -> Unit = {
+                                scope.launch { view.scrollToPage(scrubValue.toInt().coerceIn(0, total - 1)) }
+                            }
+                            if (floating) {
+                                FloatingCapsule(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
+                                    PageScrubber(current, total, scrubValue, onScrub, onCommit, floating = true)
                                 }
-                            },
-                            onDisplay = {
-                                panel = if (panel == ReaderPanel.Display) ReaderPanel.None else ReaderPanel.Display
-                            },
-                            onChat = { panel = if (panel == ReaderPanel.Chat) ReaderPanel.None else ReaderPanel.Chat },
-                        )
+                            } else {
+                                PageScrubber(current, total, scrubValue, onScrub, onCommit, floating = false)
+                            }
+
+                            val tools: @Composable (Boolean) -> Unit = { isFloating ->
+                                ReaderToolBar(
+                                    selected = panel,
+                                    hasTts = ttsController != null,
+                                    onToc = {
+                                        panel = if (panel == ReaderPanel.Toc) ReaderPanel.None else ReaderPanel.Toc
+                                    },
+                                    onAnnotations = {
+                                        panel = if (panel == ReaderPanel.Annotations) {
+                                            ReaderPanel.None
+                                        } else {
+                                            ReaderPanel.Annotations
+                                        }
+                                    },
+                                    onReadAloud = {
+                                        val controller = ttsController
+                                        if (controller != null) {
+                                            if (controller.status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) {
+                                                controller.start()
+                                            }
+                                            panel = ReaderPanel.Player
+                                        }
+                                    },
+                                    onDisplay = {
+                                        panel = if (panel == ReaderPanel.Display) {
+                                            ReaderPanel.None
+                                        } else {
+                                            ReaderPanel.Display
+                                        }
+                                    },
+                                    onChat = {
+                                        panel = if (panel == ReaderPanel.Chat) ReaderPanel.None else ReaderPanel.Chat
+                                    },
+                                    floating = isFloating,
+                                )
+                            }
+                            if (floating) {
+                                FloatingCapsule { tools(true) }
+                            } else {
+                                tools(false)
+                            }
                         }
                     }
                 }
@@ -875,6 +917,148 @@ private fun ReaderTopBar(
     }
 }
 
+/**
+ * A floating bar on a tablet: pill-shaped, opaque, with a hairline border and a shadow.
+ *
+ * It is deliberately **not** translucent. At 94% alpha the page number underneath reads through the
+ * capsule, and over a white page the whole bar looks like a smudge — the prototype's translucency
+ * works because the page behind it is textured paper, not a solid fill.
+ */
+@Composable
+private fun FloatingCapsule(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 10.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        content = content,
+    )
+}
+
+/**
+ * Page rail for the floating scrubber.
+ *
+ * Material's [Slider] draws its own thumb halo and a track that ends in a rounded cap: inside a
+ * white capsule the unread part reads as a second, unrelated pill. This rail is four dp of track
+ * with a ten dp dot — the same geometry as the prototype's `.scrub`.
+ */
+@Composable
+private fun PageRail(
+    fraction: Float,
+    onSeek: (Float) -> Unit,
+    onCommit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(modifier.fillMaxWidth().height(28.dp)) {
+        val rail = maxWidth
+        val clamped = fraction.coerceIn(0f, 1f)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                // A tap jumps and commits; a drag follows the finger and commits on release, so the
+                // page does not scroll on every pixel of the gesture.
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        onSeek((offset.x / size.width).coerceIn(0f, 1f))
+                        onCommit()
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = { onCommit() },
+                        onDragCancel = { onCommit() },
+                    ) { change, _ ->
+                        onSeek((change.position.x / size.width).coerceIn(0f, 1f))
+                    }
+                },
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.outline.copy(alpha = 0.5f)),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth(clamped)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.primary),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (rail * clamped - 5.dp).coerceIn(0.dp, (rail - 10.dp).coerceAtLeast(0.dp)))
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(colors.primary)
+                .border(2.dp, colors.surface, CircleShape),
+        )
+    }
+}
+
+/**
+ * Page slider. A phone sticks it to the bottom edge as a full-width strip; a tablet floats it in a
+ * capsule above the tools, which is why [floating] swaps Material's slider for [PageRail].
+ */
+@Composable
+private fun PageScrubber(
+    current: Int,
+    total: Int,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onCommit: () -> Unit,
+    floating: Boolean,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (floating) {
+                    Modifier.padding(horizontal = 16.dp)
+                } else {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            "$current",
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalArColors.current.textMuted,
+        )
+        val span = (total - 1).coerceAtLeast(1)
+        PageRail(
+            fraction = value.coerceIn(0f, span.toFloat()) / span,
+            onSeek = { next -> onValueChange(next * span) },
+            onCommit = onCommit,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "$total",
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalArColors.current.textMuted,
+        )
+    }
+}
+
+/**
+ * The five reader tools. On a phone they are a full-width bar stuck to the bottom edge; on a tablet
+ * the prototype floats them in a capsule, so the page keeps its corners and the bar reads as a tool
+ * rather than as chrome. [floating] switches between the two without duplicating the callbacks.
+ */
 @Composable
 private fun ReaderToolBar(
     selected: ReaderPanel,
@@ -884,31 +1068,39 @@ private fun ReaderToolBar(
     onReadAloud: () -> Unit,
     onDisplay: () -> Unit,
     onChat: () -> Unit,
+    floating: Boolean = false,
 ) {
     Row(
         Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+            .then(if (floating) Modifier else Modifier.fillMaxWidth())
+            .then(
+                if (floating) {
+                    Modifier
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+                },
+            )
             .height(60.dp)
             .padding(horizontal = 4.dp),
     ) {
-        ReaderTool("目录", ArIcon.Toc, selected == ReaderPanel.Toc, onToc, Modifier.weight(1f))
-        ReaderTool("标注", ArIcon.Notes, selected == ReaderPanel.Annotations, onAnnotations, Modifier.weight(1f))
+        val slot = if (floating) Modifier.width(64.dp) else Modifier.weight(1f)
+        ReaderTool("目录", ArIcon.Toc, selected == ReaderPanel.Toc, onToc, slot)
+        ReaderTool("标注", ArIcon.Notes, selected == ReaderPanel.Annotations, onAnnotations, slot)
         ReaderTool(
             "朗读",
             ArIcon.Headphones,
             selected == ReaderPanel.Player,
             onReadAloud,
-            Modifier.weight(1f),
+            slot,
             enabled = hasTts,
         )
-        ReaderTool("显示", ArIcon.Type, selected == ReaderPanel.Display, onDisplay, Modifier.weight(1f))
+        ReaderTool("显示", ArIcon.Type, selected == ReaderPanel.Display, onDisplay, slot)
         ReaderTool(
             "对话",
             ArIcon.Chat,
             selected == ReaderPanel.Chat,
             onChat,
-            Modifier.weight(1f),
+            slot,
             ai = true,
         )
     }

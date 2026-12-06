@@ -77,6 +77,48 @@ class ReadAloudController(
     private var segments: List<Segment> = emptyList()
     private var cursor = 0
 
+    /**
+     * True while speaking a passage picked in the selection toolbar rather than the page at the
+     * cursor. Offsets are then relative to that passage, so the reader must not try to highlight
+     * them inside the page — see [segmentStart]/[segmentEnd].
+     */
+    private var oneOff = false
+
+    /** Offsets are negative for a one-off passage: there is no page range to paint. */
+    private fun segmentStart(segment: Segment): Int = if (oneOff) -1 else segment.start
+    private fun segmentEnd(segment: Segment): Int = if (oneOff) -1 else segment.end
+
+    /**
+     * Speaks exactly [text] once, for the selection toolbar's 朗读. It does not touch the page
+     * cursor and does not turn pages when the passage ends.
+     */
+    fun speakOnce(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        val parts = splitSentences(trimmed)
+        if (parts.isEmpty()) return
+        job?.cancel()
+        job = null
+        chain.stop()
+        oneOff = true
+        segments = parts
+        cursor = 0
+        update(
+            ReadAloudStatus(
+                state = ReadAloudState.Speaking,
+                text = parts.first().text,
+                index = 0,
+                total = parts.size,
+                start = -1,
+                end = -1,
+            ),
+        )
+        runLoop()
+    }
+
+    /** True when the current playback came from 朗读选中文本 rather than 朗读这一页. */
+    val speakingSelection: Boolean get() = oneOff
+
     /** Starts (or resumes) speaking from the current sentence. */
     fun start() {
         when (status.state) {
@@ -88,6 +130,7 @@ class ReadAloudController(
             }
 
             ReadAloudState.Idle -> {
+                oneOff = false
                 segments = splitSentences(textProvider())
                 cursor = 0
                 if (segments.isEmpty()) {
@@ -121,6 +164,7 @@ class ReadAloudController(
         chain.stop()
         segments = emptyList()
         cursor = 0
+        oneOff = false
         update(ReadAloudStatus())
     }
 
@@ -155,8 +199,8 @@ class ReadAloudController(
             text = segment.text,
             index = bounded,
             total = segments.size,
-            start = segment.start,
-            end = segment.end,
+            start = segmentStart(segment),
+            end = segmentEnd(segment),
             error = null,
         ))
         // Stepping while playing keeps playing; stepping while paused stays paused, like every
@@ -179,8 +223,8 @@ class ReadAloudController(
                         text = segment.text,
                         index = cursor,
                         total = segments.size,
-                        start = segment.start,
-                        end = segment.end,
+                        start = segmentStart(segment),
+                        end = segmentEnd(segment),
                     ))
                     val outcome = chain.speak(SpeakRequest(segment.text, rate = rate))
 
@@ -195,6 +239,13 @@ class ReadAloudController(
                             return@withLock
                         }
                     }
+                }
+
+                // A passage picked with 朗读选中文本 ends where it ends: no page turn, no restart.
+                if (oneOff) {
+                    oneOff = false
+                    update(status.copy(state = ReadAloudState.Idle, error = null))
+                    return@withLock
                 }
 
                 // Page finished: ask the reader to turn and continue, if it can.

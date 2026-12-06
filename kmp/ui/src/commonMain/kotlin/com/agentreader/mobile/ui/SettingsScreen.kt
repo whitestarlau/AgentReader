@@ -297,6 +297,9 @@ private fun AiSettings(ai: AiSettingsController?) {
         return
     }
     var saved by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var probing by remember { mutableStateOf(false) }
+    var probe by remember { mutableStateOf<com.agentreader.mobile.ai.AiProbeResult?>(null) }
     SettingsForm {
         Text(
             "接口地址填到 /v1 为止，例如 https://api.openai.com/v1；Anthropic 用 https://api.anthropic.com。",
@@ -366,6 +369,49 @@ private fun AiSettings(ai: AiSettingsController?) {
             },
             modifier = Modifier.fillMaxWidth(),
             tone = ArButtonTone.Primary,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ArButton(
+                if (probing) "正在连接…" else "测试连接",
+                {
+                    // Save first: the probe must use what is on screen, not what was last saved.
+                    ai.save()
+                    saved = true
+                    probing = true
+                    probe = null
+                    scope.launch {
+                        probe = com.agentreader.mobile.ai.probeAiConnection(
+                            com.agentreader.mobile.ai.AiConfig(
+                                baseUrl = ai.baseUrl.trim(),
+                                apiKey = ai.apiKey.trim(),
+                                model = ai.model.trim(),
+                                api = ai.api,
+                            ),
+                        )
+                        probing = false
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                tone = ArButtonTone.Outline,
+                icon = ArIcon.Sparkle,
+                enabled = !probing,
+            )
+        }
+        probe?.let { result ->
+            Text(
+                result.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (result.ok) LocalArColors.current.success else MaterialTheme.colorScheme.error,
+            )
+        }
+        Text(
+            "测试连接会真的发一条只含 1 个 token 的消息：地址、Key、模型名任一不对都会在这里说明。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
         )
         Text(
             "Key 与密码写在本机钥匙串里；settings.json 只保存地址、模型和非敏感选项。",

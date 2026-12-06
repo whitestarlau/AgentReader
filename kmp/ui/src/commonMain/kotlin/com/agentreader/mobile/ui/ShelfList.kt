@@ -86,10 +86,11 @@ object ShelfList {
     }
 }
 
-/** Remembers the shelf order in `settings.json`. */
+/** Remembers the shelf order and its grid/list shape in `settings.json`. */
 object ShelfPreference {
 
     private const val KEY = "shelfSort"
+    private const val VIEW_KEY = "shelfView"
 
     fun read(settings: SettingsFile): ShelfSort = ShelfSort.fromId(settings.readValues()[KEY])
 
@@ -98,4 +99,19 @@ object ShelfPreference {
         values[KEY] = sort.id
         settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
     }
+
+    fun readView(settings: SettingsFile): ShelfView =
+        if (settings.readValues()[VIEW_KEY]?.equals("list", ignoreCase = true) == true) ShelfView.List else ShelfView.Grid
+
+    fun writeView(settings: SettingsFile, view: ShelfView) {
+        val values = settings.readValues().toMutableMap()
+        values[VIEW_KEY] = view.id
+        settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
+    }
+}
+
+/** Covers or rows. Rows fit more titles, which is what a wide desktop window is for. */
+enum class ShelfView(val id: String) {
+    Grid("grid"),
+    List("list"),
 }

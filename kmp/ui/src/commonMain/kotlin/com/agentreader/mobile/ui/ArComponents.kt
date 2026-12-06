@@ -154,6 +154,8 @@ fun ArSearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    /** Applied to the inner text field, for hosts that want to focus it on open (⌘K). */
+    textFieldModifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -189,7 +191,7 @@ fun ArSearchField(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
                 interactionSource = interaction,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(textFieldModifier),
             )
         }
         if (value.isNotEmpty()) {

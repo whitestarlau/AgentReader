@@ -124,6 +124,51 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun speakingASelectionReadsOnlyThatPassageAndDoesNotTurnThePage() = runTest {
+        var pageTurns = 0
+        val engine = RecordingEngine()
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            // The page would happily provide more text; a selection must not reach for it.
+            textProvider = { "整页第一句。整页第二句。" },
+            onRequestNextPage = { pageTurns++; true },
+        )
+
+        controller.speakOnce("选中的一句。还有一句。")
+        kotlinx.coroutines.delay(200)
+
+        assertEquals(listOf("选中的一句。", "还有一句。"), engine.spoken)
+        assertEquals(0, pageTurns, "a passage from the selection ends where it ends")
+        assertEquals(ReadAloudState.Idle, controller.status.state)
+        assertTrue(!controller.speakingSelection)
+        controller.close()
+    }
+
+    @Test
+    fun aSelectionPassageReportsNoPageOffsetsToPaint() = runTest {
+        val engine = RecordingEngine(speakMillis = 200)
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { "整页正文。" },
+        )
+
+        controller.speakOnce("选中的第一个句子。选中的第二个句子。")
+        kotlinx.coroutines.delay(50)
+
+        // Offsets belong to the passage, not to the page: the reader must not paint them there.
+        assertEquals(-1, controller.status.start)
+        assertEquals(-1, controller.status.end)
+        assertTrue(controller.speakingSelection)
+        controller.nextSentence()
+        kotlinx.coroutines.delay(20)
+        assertEquals(1, controller.status.index)
+        assertEquals(-1, controller.status.start)
+        controller.close()
+    }
+
+    @Test
     fun emptyPageReportsInsteadOfHanging() = runTest {
         val (controller, engine) = controller("   \n\n  ")
 

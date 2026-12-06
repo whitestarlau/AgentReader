@@ -65,6 +65,8 @@ enum class ArIcon {
     PanelLeft,
     Sun,
     Folder,
+    Grid,
+    Rows,
 }
 
 @Composable
@@ -104,6 +106,19 @@ private fun DrawScope.drawArIcon(icon: ArIcon, color: Color, strokeWidth: Float)
     }
 
     when (icon) {
+        ArIcon.Grid -> {
+            rect(3.5f, 3.5f, 7f, 7f, 1.6f)
+            rect(13.5f, 3.5f, 7f, 7f, 1.6f)
+            rect(3.5f, 13.5f, 7f, 7f, 1.6f)
+            rect(13.5f, 13.5f, 7f, 7f, 1.6f)
+        }
+
+        ArIcon.Rows -> {
+            line(4f, 6.5f, 20f, 6.5f)
+            line(4f, 12f, 20f, 12f)
+            line(4f, 17.5f, 20f, 17.5f)
+        }
+
         ArIcon.Folder -> {
             val folder = Path().apply {
                 moveTo(3f * s, 8f * s)

@@ -114,6 +114,8 @@ fun main(args: Array<String>) {
                 device = option("--device"),
                 tab = option("--tab"),
                 settingsPage = option("--settings"),
+                select = option("--select")?.toIntOrNull(),
+                palette = args.contains("--palette"),
             ),
         )
     }
@@ -170,6 +172,7 @@ fun main(args: Array<String>) {
         LaunchedEffect(choice) { choice.notice?.let(state::reportError) }
         val scope = rememberCoroutineScope()
         val commands = remember { ReaderCommands() }
+        val appCommands = remember { com.agentreader.mobile.ui.AppCommands() }
         val rememberedLayout = remember { ReaderLayoutPreference.read(settingsFile) }
         var aboutOpen by remember { mutableStateOf(false) }
         var dropError by remember { mutableStateOf<String?>(null) }
@@ -212,6 +215,7 @@ fun main(args: Array<String>) {
                 val command = event.isMetaPressed || event.isCtrlPressed
                 when {
                     command && event.key == Key.O -> { importFile(); true }
+                    command && event.key == Key.K -> { appCommands.togglePalette(); true }
                     command && event.key == Key.F -> { commands.openPanel(ReaderPanelKind.Search); true }
                     command && event.key == Key.T -> { commands.openPanel(ReaderPanelKind.Toc); true }
                     command && (event.key == Key.One || event.key == Key.NumPad1) -> {
@@ -336,6 +340,8 @@ fun main(args: Array<String>) {
                     )
                 }
                 Menu("帮助", mnemonic = 'H') {
+                    Item("命令面板", shortcut = KeyShortcut(Key.K, meta = true)) { appCommands.togglePalette() }
+                    Separator()
                     Item("关于 AgentReader") { aboutOpen = true }
                 }
             }
@@ -380,6 +386,7 @@ fun main(args: Array<String>) {
                 onPickFile = importFile,
                 saveFile = { name, _, bytes -> saveFile(window, name, bytes) },
                 devicePolicy = ArDevicePolicy.Desktop,
+                appCommands = appCommands,
                 dataDirectory = dataDirectoryInfo,
                 onChangeDataDirectory = pickDataDirectory,
                 onResetDataDirectory = resetDataDirectory,
@@ -469,6 +476,8 @@ private fun renderToPng(
     device: String? = null,
     tab: String? = null,
     settingsPage: String? = null,
+    select: Int? = null,
+    palette: Boolean = false,
 ): Int {
     // The harness draws the same composable as the window, so the device class has to be given
     // rather than inferred: `--width 2560 --density 2` is a 1280dp desktop window, while
@@ -507,12 +516,17 @@ private fun renderToPng(
     // The harness drives the same command bus the menu bar and keyboard use, so a screenshot here
     // also proves the commands reach the reader.
     val commands = ReaderCommands()
+    val renderCommands = com.agentreader.mobile.ui.AppCommands().apply { if (palette) openPalette() }
     val scene = ImageComposeScene(width = width, height = height, density = Density(density)) {
         MaterialTheme {
             AgentReaderApp(
                 state = state,
                 syncController = null,
-                aiSettings = null,
+                // A real controller (with an in-memory key store) so 设置 → AI 对话 can be screenshotted.
+                aiSettings = AiSettingsController(
+                    settings,
+                    com.agentreader.mobile.secrets.InMemorySecretStore(),
+                ),
                 initialLayout = ReaderLayoutPreference.read(settings).toKiteLayout(),
                 commands = commands,
                 onPickFile = {},
@@ -520,6 +534,10 @@ private fun renderToPng(
                 devicePolicy = policy,
                 initialTab = tab,
                 initialSettingsPage = settingsPage,
+                initialShelfSelection = select?.let { engine.list().getOrNull(it)?.id },
+                appCommands = renderCommands,
+                // A real engine object so the read-aloud buttons render enabled, like the app.
+                ttsEngineFactory = { CommandLineTtsEngine() },
                 // Shown so screenshots of 设置 → 本机书库 include the storage card.
                 dataDirectory = DataDirectoryInfo(
                     path = dataDir.toAbsolutePath().normalize().toString(),
