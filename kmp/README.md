@@ -54,7 +54,7 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 | 设置 → AI 对话 | 提供商预设（OpenAI / Anthropic / DeepSeek / OpenCode Zen / OpenCode Go）一键填好地址；**模型列表取自提供商自己的 `/models`**（OpenCode 免 Key 就 32–83 个），离线时退回内置常用模型；改动**自动保存**；「测试连接」真的发一条 1 token 的消息；搜索后端用 chip 选（DuckDuckGo 免 Key） |
 | 从 Electron 版迁移 | `settings.json` 里只有 `model: "opencode-go/xxx"`（Electron 的存法）时，首次启动自动换算成 KMP 的 `aiBaseUrl` / `aiModel` / `aiApi`，不用重配 |
 | 环境变量 | 桌面版会读 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `DEEPSEEK_API_KEY` / `OPENCODE_API_KEY`（以及搜索的 `TAVILY_API_KEY` / `BRAVE_API_KEY` / `EXA_API_KEY`），Key 只放环境变量也行 |
-| 凭据存放 | macOS 走登录钥匙串（`/usr/bin/security`），写入会**回读校验**；钥匙串被拒时退回 `{userData}/secrets.properties`（0600）而不是静默丢掉。TTS Key、WebDAV 密码同一个存储 |
+| 凭据存放 | 默认写 `{userData}/secrets.properties`（`0600`，**不弹系统授权窗**，沙箱里也能用）；`AGENTREADER_KEYCHAIN=1` 才改走登录钥匙串，写入会**回读校验**，被拒时退回文件而不再静默丢失。以前的钥匙串条目仍能读到。TTS Key、WebDAV 密码同一个存储 |
 
 诊断：`--models <baseUrl>` 打印我们的客户端在 `/models` 实际看到什么（模型列表不对时先跑这个）。
 

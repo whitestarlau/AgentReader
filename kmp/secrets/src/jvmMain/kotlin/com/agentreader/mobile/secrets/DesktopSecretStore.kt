@@ -4,20 +4,42 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * The macOS login keychain, through `/usr/bin/security`.
+ * Credentials on the desktop: a `0600` file by default, the login keychain on request.
  *
- * The JVM has no keystore that another app cannot read, so on macOS the right home for a credential
- * is the login keychain — the same one the Electron build used via `safeStorage`. Linux/Windows have
- * no comparably universal store, so they get a `0600` file and a warning in the docs.
+ * The keychain sounds like the obviously-right home, and it was the only home here for a while. It
+ * is not obviously right for a local reader app:
+ *
+ *  - Reading an item is gated by its ACL, so a *new binary* reading an item it did not create can
+ *    put a system prompt on screen. Other editors' keys never prompt because you never asked them
+ *    to share one.
+ *  - The only way to make the CLI able to read without a prompt is to trust `/usr/bin/security`
+ *    in the item's ACL — which also means any process running as this user can read it with the
+ *    same command. The protection over a `0600` file is then mostly symbolic.
+ *  - It can fail outright (locked keychain, sandboxed shell), which is exactly how the API key got
+ *    silently dropped.
+ *
+ * So: the file is the default — same as most CLIs, no prompts, works offline and inside sandboxes.
+ * `AGENTREADER_KEYCHAIN=1` switches to the keychain for people who want it, and existing keychain
+ * items are still read (file first, so the common path never spawns `security`).
  */
 class DesktopSecretStore(
     private val namespace: String,
     directory: String,
+    /** Defaults to `AGENTREADER_KEYCHAIN=1` on macOS; tests pass it explicitly. */
+    private val useKeychain: Boolean = defaultKeychainPreference(),
 ) : SecretStore {
 
     private val isMac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
     private val fallback = File(directory, "secrets.properties")
     private val lock = Any()
+
+    private companion object {
+        fun defaultKeychainPreference(): Boolean {
+            val mac = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+            val flag = System.getenv("AGENTREADER_KEYCHAIN").orEmpty().trim().lowercase()
+            return mac && (flag == "1" || flag == "true" || flag == "yes")
+        }
+    }
 
     /**
      * Keychain first, then the `0600` file.
@@ -28,12 +50,14 @@ class DesktopSecretStore(
      * typed one. A key that cannot be read back is worse than a key stored in a 0600 file.
      */
     override fun get(key: String): String? {
-        if (isMac) keychainFind(key)?.takeIf { it.isNotEmpty() }?.let { return it }
-        return readFallback()[key]
+        if (useKeychain && isMac) keychainFind(key)?.takeIf { it.isNotEmpty() }?.let { return it }
+        readFallback()[key]?.let { return it }
+        // Still honour an item stored before the file became the default (and on explicit request).
+        return if (isMac) keychainFind(key)?.takeIf { it.isNotEmpty() } else null
     }
 
     override fun put(key: String, value: String?) {
-        if (isMac) {
+        if (useKeychain && isMac) {
             val stored = if (value.isNullOrBlank()) {
                 keychainDelete(key)
                 true
@@ -129,10 +153,10 @@ class DesktopSecretStore(
         fallback.writeText(values.entries.joinToString("\n") { "${it.key}=${it.value}" })
         runCatching { fallback.setReadable(false, false); fallback.setReadable(true, true) }
         runCatching { fallback.setWritable(false, false); fallback.setWritable(true, true) }
-        // Non-macOS: say it plainly, once per process, rather than pretending this is a keystore.
-        if (!isMac) {
+        // Say it plainly, once per process, rather than pretending this is a keystore.
+        if (!isMac || !useKeychain) {
             System.err.println(
-                "[secrets] 这台机器没有系统钥匙串，凭据保存在 ${fallback.absolutePath}（仅本人可读）",
+                "[secrets] 凭据保存在 ${fallback.absolutePath}（仅本人可读；想要钥匙串请设 AGENTREADER_KEYCHAIN=1）",
             )
         }
     }

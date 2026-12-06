@@ -6,6 +6,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * A credential must survive `put` → `get`. That sounds trivial; it was not.
@@ -27,7 +28,8 @@ class DesktopSecretStoreTest {
         root.deleteRecursively()
     }
 
-    private fun store(): DesktopSecretStore = DesktopSecretStore("agentreader.test", root.path)
+    private fun store(useKeychain: Boolean = false): DesktopSecretStore =
+        DesktopSecretStore("agentreader.test", root.path, useKeychain = useKeychain)
 
     @Test
     fun aStoredSecretReadsBack() {
@@ -69,5 +71,30 @@ class DesktopSecretStoreTest {
         store().put(SecretKeys.TTS_API_KEY, "tts-value")
         assertEquals("tts-value", store().get(SecretKeys.TTS_API_KEY))
         store().put(SecretKeys.TTS_API_KEY, null)
+    }
+
+    @Test
+    fun byDefaultTheCredentialGoesToTheOwnerOnlyFile() {
+        // No keychain prompt, no `security` subprocess: just a 0600 file next to the library.
+        val secrets = store()
+        secrets.put(SecretKeys.AI_API_KEY, "sk-file-only")
+
+        val file = File(root, "secrets.properties")
+        assertTrue(file.isFile, "expected ${file.absolutePath} to hold the key")
+        assertTrue(file.readText().contains("sk-file-only"))
+        assertEquals("sk-file-only", store().get(SecretKeys.AI_API_KEY))
+
+        secrets.put(SecretKeys.AI_API_KEY, null)
+        assertNull(store().get(SecretKeys.AI_API_KEY))
+    }
+
+    @Test
+    fun theKeychainIsOptInAndStillRoundTrips() {
+        // With the opt-in the value may land in the keychain or, on a locked/sandboxed machine, in
+        // the file — either way the contract is the same: it reads back.
+        val secrets = store(useKeychain = true)
+        secrets.put(SecretKeys.AI_API_KEY, "sk-keychain-mode")
+        assertEquals("sk-keychain-mode", store(useKeychain = true).get(SecretKeys.AI_API_KEY))
+        secrets.put(SecretKeys.AI_API_KEY, null)
     }
 }
