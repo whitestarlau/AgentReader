@@ -189,6 +189,12 @@ python3 tools/make-icons.py --check  # 只报告缺了什么，不写文件
 
 换了母版就重跑一次脚本，把生成的差分一起提交；不要手改生成出来的文件。
 
+应用名也是同一件事的一部分：macOS 会按主类名给裸 JVM 命名，`./run.sh` 以前在 Dock、应用菜单
+（"关于 MainKt"）和调度中心里都叫 `MainKt`。`main()` 里设 `apple.awt.application.name=AgentReader`
+之后系统里注册的就是 AgentReader（`lsappinfo list` 可查），窗口标题仍是 `AgentReader` /
+`<书名> — AgentReader`；打包版的名字来自 Info.plist 的 `CFBundleName` 与 jpackage 写的
+`-Xdock:name`。
+
 ## 本地 WebDAV 验证
 
 `tools/dav-server.py` 是一个只用于本地验证的小型 WebDAV 服务（PROPFIND/GET/PUT/DELETE/MKCOL/MOVE）：

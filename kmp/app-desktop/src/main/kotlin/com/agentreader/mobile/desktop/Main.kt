@@ -82,7 +82,15 @@ private val HEADLESS_FLAGS =
 
 fun main(args: Array<String>) {
     val headless = args.any { it in HEADLESS_FLAGS }
-    if (!headless) installTaskbarIcon()
+    if (!headless) {
+        // macOS names an un-bundled JVM after its main class, so `./run.sh` showed up in the Dock,
+        // the app menu ("关于 MainKt") and Mission Control as "MainKt". This is the JDK's switch for
+        // the application name (checked with `lsappinfo list`: the app registers as AgentReader);
+        // a packaged build takes the name from Info.plist instead. Must be set before AWT creates
+        // NSApplication.
+        System.setProperty("apple.awt.application.name", "AgentReader")
+        installTaskbarIcon()
+    }
     val stored = if (headless) null else HostConfig.read()
     val choice = if (headless) DataDirectory(dataDir()) else chooseDataDirectory(chosen = stored)
     val dataDir = choice.path
