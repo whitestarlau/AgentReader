@@ -612,14 +612,20 @@ private fun renderToPng(
         )
     }
     panel?.let { kind ->
-        commands.openPanel(
-            when (kind) {
-                "toc" -> ReaderPanelKind.Toc
-                "annotations" -> ReaderPanelKind.Annotations
-                "rect" -> ReaderPanelKind.Rect
-                else -> ReaderPanelKind.Search
-            },
-        )
+        // Chat is not a ReaderPanelKind: it has its own command (the panel is a transcript, not a
+        // list), so `--panel chat` goes through the same entry the menu bar uses.
+        if (kind == "chat") {
+            commands.toggleChat()
+        } else {
+            commands.openPanel(
+                when (kind) {
+                    "toc" -> ReaderPanelKind.Toc
+                    "annotations" -> ReaderPanelKind.Annotations
+                    "rect" -> ReaderPanelKind.Rect
+                    else -> ReaderPanelKind.Search
+                },
+            )
+        }
     }
     pages?.let { commands.turnPage(it) }
     if (layout != null || panel != null || pages != null) {

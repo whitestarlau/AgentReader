@@ -165,7 +165,7 @@ fun ChatsScreen(
             ArEmptyState(
                 icon = ArIcon.Chat,
                 title = "还没有对话",
-                body = "打开一本书，点底部的「对话」，就能边读边问。",
+                body = "打开一本书，点底部的「对话」就能边读边问；对话栏右上角的「新建对话」可以另起一段。",
                 modifier = Modifier.weight(1f),
             )
         } else {

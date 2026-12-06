@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -37,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +81,15 @@ fun ChatPanel(
     var moreMenu by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var renameDraft by remember { mutableStateOf("") }
+    /** Set by 新建对话: a fresh conversation should have its caret already in the input. */
+    var focusInput by remember { mutableStateOf(false) }
+    val inputFocus = remember { FocusRequester() }
+    LaunchedEffect(focusInput, controller.active?.id) {
+        if (focusInput) {
+            runCatching { inputFocus.requestFocus() }
+            focusInput = false
+        }
+    }
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0
 
@@ -86,11 +98,13 @@ fun ChatPanel(
     }
 
     Column(modifier.fillMaxSize()) {
-        // Conversation selector and the actions that are too rare for the main toolbar.
+        // Switching conversations lives in the title pill; creating one is a labelled button, because
+        // "新建对话" inside a menu that only opens when you click the conversation's name is an entry
+        // point nobody finds (which is exactly what happened).
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Box(Modifier.weight(1f)) {
                 Row(
@@ -117,26 +131,65 @@ fun ChatPanel(
                         .background(androidx.compose.ui.graphics.Color.Transparent)
                         .clickable { conversationMenu = true },
                 )
-                DropdownMenu(expanded = conversationMenu, onDismissRequest = { conversationMenu = false }) {
+                DropdownMenu(
+                    expanded = conversationMenu,
+                    onDismissRequest = { conversationMenu = false },
+                    modifier = Modifier.widthIn(min = 220.dp, max = 300.dp),
+                ) {
+                    // 新建 sits at the top of the list: the list is where people look for it.
+                    DropdownMenuItem(
+                        text = { Text("新建对话") },
+                        leadingIcon = {
+                            ArIconGlyph(ArIcon.Plus, Modifier.size(16.dp), LocalArColors.current.ai, 2.2f)
+                        },
+                        onClick = {
+                            conversationMenu = false
+                            controller.newConversation()
+                            focusInput = true
+                        },
+                    )
+                    HorizontalDivider()
                     for (conversation in controller.conversations) {
+                        val current = conversation.id == controller.active?.id
                         DropdownMenuItem(
-                            text = { Text(conversation.title.ifEmpty { "对话" }) },
+                            text = {
+                                Text(
+                                    conversation.title.ifEmpty { "对话" },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
+                            leadingIcon = if (current) {
+                                {
+                                    ArIconGlyph(
+                                        ArIcon.Check,
+                                        Modifier.size(16.dp),
+                                        MaterialTheme.colorScheme.primary,
+                                        2.2f,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             onClick = {
                                 conversationMenu = false
                                 controller.select(conversation)
                             },
                         )
                     }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("新建对话") },
-                        onClick = {
-                            conversationMenu = false
-                            controller.newConversation()
-                        },
-                    )
                 }
             }
+            ArButton(
+                text = "新建对话",
+                onClick = {
+                    controller.newConversation()
+                    focusInput = true
+                },
+                tone = ArButtonTone.Ai,
+                size = ArButtonSize.Small,
+                icon = ArIcon.Plus,
+            )
             ArIconButton(ArIcon.More, "对话操作", { moreMenu = true }, size = 34.dp)
             Box {
                 DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
@@ -269,7 +322,7 @@ fun ChatPanel(
                             onValueChange = { draft = it },
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
                         )
                     }
                 }
