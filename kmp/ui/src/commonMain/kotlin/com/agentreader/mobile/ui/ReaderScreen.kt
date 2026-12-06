@@ -734,6 +734,12 @@ fun ReaderScreen(
                             desktopLeftOpen = true
                             if (it == ReaderPanel.Chat) desktopChatOpen = true
                         },
+                        onCollapse = {
+                            desktopLeftOpen = false
+                            // Nothing of the left column is on screen any more, so leave no panel
+                            // "open" behind: Escape and the keyboard page keys read that state.
+                            if (panel != ReaderPanel.Chat) panel = ReaderPanel.None
+                        },
                     ) {
                         ReaderPanelBody(
                             panel = desktopLeftPanel,

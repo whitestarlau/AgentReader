@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.engine.Annotation
@@ -434,6 +436,7 @@ internal fun DesktopReaderLeftPanel(
     selected: ReaderPanel,
     hasTts: Boolean,
     onSelect: (ReaderPanel) -> Unit,
+    onCollapse: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -462,6 +465,12 @@ internal fun DesktopReaderLeftPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
+            // A hairline keeps the collapse arrow from reading as a sixth tab.
+            Box(
+                Modifier.padding(start = 3.dp, end = 2.dp).width(1.dp).height(18.dp)
+                    .background(MaterialTheme.colorScheme.outline),
+            )
+            DesktopPanelCollapse("收起左侧面板", onCollapse)
         }
         ArDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -490,7 +499,7 @@ private fun DesktopLeftTab(
             .clip(MaterialTheme.shapes.extraSmall)
             .background(if (selected) colors.primaryContainer else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -507,6 +516,27 @@ private fun DesktopLeftTab(
             maxLines = 1,
             modifier = Modifier.padding(start = 4.dp),
         )
+    }
+}
+
+/**
+ * Collapse a side column from the column itself.
+ *
+ * The window's panel toggle sits in the far corner of the toolbar, which means leaving the panel you
+ * are looking at to close it. An arrow rather than an ✕: the column slides shut, the content is not
+ * being dismissed. The right-hand AI column has had the ✕ for the same reason.
+ */
+@Composable
+private fun DesktopPanelCollapse(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(width = 22.dp, height = 30.dp)
+            .clip(MaterialTheme.shapes.extraSmall)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        ArIconGlyph(ArIcon.Back, Modifier.size(16.dp), LocalArColors.current.textMuted, 2.2f)
     }
 }
 
