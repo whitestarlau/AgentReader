@@ -30,6 +30,14 @@ compose.desktop {
         // Skiko (Compose Desktop's renderer) writes a lock file into `~/.skiko`. On machines where
         // the workspace sandbox blocks writes outside the project, point `user.home` elsewhere.
         System.getenv("AGENTREADER_DEV_HOME")?.let { home -> jvmArgs += "-Duser.home=$home" }
+        // The Dock does not read AWT's `apple.awt.application.name`; an un-bundled JVM is labelled
+        // after its launcher, which is why `./run.sh` showed "java" under the icon however the
+        // process named itself. `-Xdock:name` is the launcher-level switch for that label. It is a
+        // macOS-only option, so it is only added when this machine is the one being built on, and
+        // jpackage writes the same option into a bundle's .cfg anyway.
+        if (System.getProperty("os.name").orEmpty().startsWith("Mac")) {
+            jvmArgs += "-Xdock:name=AgentReader"
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AgentReader"

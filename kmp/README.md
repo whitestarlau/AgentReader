@@ -99,11 +99,19 @@ Kotlin Multiplatform 版本的工程根目录。设计见 [`docs/kmp-plan.md`](.
 
 ```bash
 cd kmp
-./run.sh              # 桌面版（直接开窗口）
+./run.sh              # 桌面版：先打包成 AgentReader.app 再运行（Dock 名字与图标都对）
+./run.sh dev          # 桌面版快速启动：裸 JVM 开窗口，跳过打包（Dock 里名字是 java）
 ./run.sh android      # 构建 APK、装到设备/模拟器并启动
 ./run.sh ios          # 只编译 iOS framework
 ./run.sh test         # 五个模块的 JVM 单测
 ```
+
+`./run.sh` 为什么要先打包：macOS 的 Dock 标签取自**启动这个进程的 bundle**。裸 JVM 的宿主 bundle
+是 JDK 自己的 `java`，所以标签永远显示 `java`（`-Xdock:name`、`apple.awt.application.name`
+都改不了它，后者只影响应用菜单）。打包成 `.app` 之后 `CFBundleName` 说了算，图标也从 icns 来。
+打包要带 `jpackage` 的完整 JDK 21（Android Studio 的 JBR 没有），脚本会依次找
+`AGENTREADER_PACKAGING_JDK`、`kmp/.jdk-download/*`、`/Library/Java/JavaVirtualMachines/*`，
+找不到就退回 `dev` 并说明原因。改代码时用 `./run.sh dev` 更快。
 
 脚本自己会设好 `JAVA_HOME`（优先 Android Studio 的 JBR 21）、把 Gradle/SDK/Kotlin-Native 缓存指到
 工作区内，并挑一个可写的书库目录：默认用 Electron 版那份 `{userData}`；不可写时复制一份到
@@ -189,11 +197,10 @@ python3 tools/make-icons.py --check  # 只报告缺了什么，不写文件
 
 换了母版就重跑一次脚本，把生成的差分一起提交；不要手改生成出来的文件。
 
-应用名也是同一件事的一部分：macOS 会按主类名给裸 JVM 命名，`./run.sh` 以前在 Dock、应用菜单
-（"关于 MainKt"）和调度中心里都叫 `MainKt`。`main()` 里设 `apple.awt.application.name=AgentReader`
-之后系统里注册的就是 AgentReader（`lsappinfo list` 可查），窗口标题仍是 `AgentReader` /
-`<书名> — AgentReader`；打包版的名字来自 Info.plist 的 `CFBundleName` 与 jpackage 写的
-`-Xdock:name`。
+应用名分两层：Dock 标签来自启动进程的 bundle 名，只有 `.app` 能保证（`CFBundleName`）；应用菜单
+（"关于 …"）和进程名则由 `apple.awt.application.name` 决定，`main()` 里设成 AgentReader，
+所以 `./run.sh dev` 的菜单里也不会再出现 `MainKt`。窗口标题始终是 `AgentReader` /
+`<书名> — AgentReader`。
 
 ## 本地 WebDAV 验证
 

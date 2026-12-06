@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 一键运行 AgentReader 的 Kotlin 版本。
 #
-#   ./run.sh              # 桌面版（Compose Desktop，直接开窗口）
+#   ./run.sh              # 桌面版：打包成 .app 再运行（Dock 里是 AgentReader 的名字和图标）
+#   ./run.sh dev          # 桌面版快速启动：裸 JVM 直接开窗口（Dock 名字只能显示成 java）
 #   ./run.sh android      # 构建 debug APK、装到连着的设备/模拟器并启动
 #   ./run.sh ios          # 只编译 iOS framework（要真机跑需要 Xcode 工程 + 平台运行时）
-#   ./run.sh test         # 四个模块的 JVM 单测
+#   ./run.sh test         # 五个模块的 JVM 单测
 #
 # 这台机器（本会话的沙盒）不允许往工作区外写，所以 Gradle/SDK/Kotlin/Native 的缓存都指到
 # kmp/ 里；你自己的机器上这些变量可以整段删掉。
@@ -54,8 +55,45 @@ if [ -z "${AGENTREADER_DATA_DIR:-}" ]; then
   fi
 fi
 
+# 打包需要带 jpackage 的完整 JDK；Android Studio 的 JBR 没有。按顺序找一个。
+find_packaging_jdk() {
+  if [ -n "${AGENTREADER_PACKAGING_JDK:-}" ]; then
+    echo "$AGENTREADER_PACKAGING_JDK"
+    return
+  fi
+  local candidate
+  for candidate in "$PWD"/.jdk-download/*/Contents/Home \
+                   "$PWD"/.jdk-download/* \
+                   /Library/Java/JavaVirtualMachines/*/Contents/Home; do
+    if [ -x "$candidate/bin/jpackage" ]; then
+      echo "$candidate"
+      return
+    fi
+  done
+}
+
 case "${1:-desktop}" in
   desktop)
+    # macOS 的 Dock 名字取自「启动这个进程的 bundle」：裸 JVM 被归到 JDK 自己的 java bundle 上，
+    # 于是标签显示成 "java"，-Xdock:name 也救不了。只有真正的 .app 才能保证名字和图标，
+    # 所以默认走打包版；要快就用 ./run.sh dev。
+    JDK="$(find_packaging_jdk || true)"
+    if [ -z "$JDK" ]; then
+      echo "没找到带 jpackage 的 JDK，退回裸 JVM 启动（Dock 里会显示 java）。" >&2
+      echo "想修：装一个完整 JDK 21，或设 AGENTREADER_PACKAGING_JDK=/path/to/jdk" >&2
+      exec "$0" dev
+    fi
+    ./gradlew :app-desktop:createDistributable --console=plain -PjdkHome="$JDK"
+    APP="$PWD/app-desktop/build/compose/binaries/main/app/AgentReader.app/Contents/MacOS/AgentReader"
+    if [ ! -x "$APP" ]; then
+      echo "打包产物找不到：$APP" >&2
+      exit 1
+    fi
+    echo "书库：$AGENTREADER_DATA_DIR"
+    AGENTREADER_DATA_DIR="$AGENTREADER_DATA_DIR" exec "$APP"
+    ;;
+
+  dev)
     echo "书库：$AGENTREADER_DATA_DIR"
     AGENTREADER_DATA_DIR="$AGENTREADER_DATA_DIR" \
     AGENTREADER_DEV_HOME="$AGENTREADER_DEV_HOME" \
