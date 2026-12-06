@@ -35,6 +35,8 @@ class AnthropicProvider(
         model: String,
         messages: List<ChatMessage>,
         tools: List<ToolDefinition>,
+        // Anthropic's own API has no notion of this; the desktop app does not send it here either.
+        sessionId: String?,
     ): Flow<ProviderEvent> = flow {
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         val body = buildJsonObject {
@@ -59,10 +61,11 @@ class AnthropicProvider(
             }
         }
 
+        val apiKey = requireApiKey(config.apiKey)
         val response = client.request(config.baseUrl.trimEnd('/') + "/messages") {
             method = HttpMethod.Post
             contentType(ContentType.Application.Json)
-            header("x-api-key", config.apiKey)
+            header("x-api-key", apiKey)
             header("anthropic-version", "2023-06-01")
             setBody(body.toString())
         }

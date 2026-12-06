@@ -68,6 +68,10 @@ class ChatController(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** True when the last failure was "not configured yet", so the panel can offer a shortcut. */
+    var needsAiSetup by mutableStateOf(false)
+        private set
+
     private var job: Job? = null
 
     init {
@@ -206,10 +210,13 @@ class ChatController(
         if (trimmed.isEmpty() || streaming) return
         val config = configProvider()
         if (config == null) {
-            error = "还没有配置 AI 接口（设置 → AI 对话）"
+            // config == null means the address is missing, not the key: say which one.
+            error = "还没有填写接口地址：设置 → AI 对话 里选一个提供商即可（改动会自动保存）。"
+            needsAiSetup = true
             return
         }
         error = null
+        needsAiSetup = false
         val now = currentTimeMillis()
         store.append(docId, conversation.id, StoredMessage(id = newUuid(), timestamp = now, role = "user", content = trimmed))
         messages += UiMessage(role = "user", text = trimmed)
@@ -233,7 +240,8 @@ class ChatController(
         streamedText = ""
         streamedTools.clear()
         job = scope.launch {
-            val engine = ChatEngine(createChatProvider(config), config, toolBox)
+            // The conversation id doubles as the OpenCode session id, like the Electron build.
+            val engine = ChatEngine(createChatProvider(config), config, toolBox, sessionId = conversation.id)
             val before = history.size
             try {
                 engine.run(history).collect { event ->
@@ -241,7 +249,12 @@ class ChatController(
                         is ChatEvent.Text -> streamedText += event.delta
                         is ChatEvent.ToolStarted -> streamedTools += "调用 ${event.call.name}"
                         is ChatEvent.ToolFinished -> streamedTools += "完成 ${event.call.name}（${event.output.take(40)}）"
-                        is ChatEvent.Error -> error = event.message
+                        is ChatEvent.Error -> {
+                            error = event.message
+                            // "还没有填 API Key" / "不是密钥" are configuration problems, not network
+                            // ones — the panel offers a shortcut to the field for those.
+                            needsAiSetup = isAiSetupMessage(event.message)
+                        }
                         else -> Unit
                     }
                 }
@@ -276,3 +289,13 @@ class ChatController(
         }
     }
 }
+
+/**
+ * True when a failure means "go configure something", not "the network is unhappy".
+ * The chat panel turns this into a 去设置 shortcut instead of a dead-end message.
+ */
+internal fun isAiSetupMessage(message: String): Boolean =
+    message.contains("API Key") ||
+        message.contains("接口地址") ||
+        message.contains("不是密钥") ||
+        message.contains("没有配置")

@@ -54,6 +54,8 @@ fun ChatPanel(
     onExport: ((ChatController.ExportedFile) -> Unit)? = null,
     modifier: Modifier = Modifier,
     contextLabel: String? = null,
+    /** Shown next to configuration errors ("去填 API Key"); hosts without a settings page pass null. */
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     if (controller == null) {
         ArEmptyState(
@@ -192,12 +194,22 @@ fun ChatPanel(
         }
 
         controller.error?.let { message ->
-            Text(
-                message,
-                color = LocalArColors.current.danger,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    message,
+                    color = LocalArColors.current.danger,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                // A message the user cannot act on is a dead end: jump straight to the field.
+                if (onOpenSettings != null && controller.needsAiSetup) {
+                    ArInlineAction("去设置", onOpenSettings, color = LocalArColors.current.danger)
+                }
+            }
         }
 
         val mentionMatch = Regex("@([^@\\s]{0,24})$").find(draft)

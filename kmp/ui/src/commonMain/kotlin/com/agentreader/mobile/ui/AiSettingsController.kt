@@ -17,7 +17,23 @@ class AiSettingsController(
     private val settings: SettingsFile,
     /** Credentials live here, not in settings.json. */
     private val secrets: SecretStore = InMemorySecretStore(),
+    /**
+     * A key read from the environment by the host (desktop only), used when the field is empty so
+     * "already exported OPENAI_API_KEY" needs no typing. Never written back to the keychain.
+     */
+    val environmentKey: String = "",
 ) {
+    /** Every value this page can edit, for "did anything change?" — cheap, no file access. */
+    fun fingerprint(): String = listOf(
+        baseUrl, model, api, apiKey, environmentKey,
+        webSearchEnabled.toString(), webSearchBackend, webSearchApiKey,
+    ).joinToString("\u0000")
+
+    /** What a request should actually use: the field, else the environment. Whitespace stripped. */
+    fun effectiveApiKey(): String =
+        com.agentreader.mobile.ai.sanitizeApiKey(apiKey).ifBlank {
+            com.agentreader.mobile.ai.sanitizeApiKey(environmentKey)
+        }
 
     var baseUrl by mutableStateOf(settings.readValues()["aiBaseUrl"].orEmpty())
     var model by mutableStateOf(settings.readValues()["aiModel"].orEmpty())
@@ -39,7 +55,8 @@ class AiSettingsController(
         // Stamp the keys that changed: the sync merge needs a clock to know this edit is newer.
         settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
         // The keys never touch settings.json; the store is the only copy.
-        secrets.put(SecretKeys.AI_API_KEY, apiKey.trim())
+        // A pasted key often arrives with a newline; store nothing that cannot go in a header.
+        secrets.put(SecretKeys.AI_API_KEY, com.agentreader.mobile.ai.sanitizeApiKey(apiKey))
         secrets.put(SecretKeys.WEB_SEARCH_API_KEY, webSearchApiKey.trim())
         // Drop anything an older build left behind in the file.
         val cleaned = settings.readValues().filterKeys { !SecretKeys.isSecret(it) }

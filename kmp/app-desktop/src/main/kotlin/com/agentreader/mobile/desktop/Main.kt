@@ -74,7 +74,8 @@ import kotlin.system.exitProcess
  * and `sync/` files as the Electron build, so both can run against one installation.
  */
 /** Flags that run without a window: they must not relocate the library behind the user's back. */
-private val HEADLESS_FLAGS = listOf("--speak-check", "--sync-once", "--fetch", "--render", SELF_CHECK)
+private val HEADLESS_FLAGS =
+    listOf("--speak-check", "--sync-once", "--fetch", "--render", "--models", SELF_CHECK)
 
 fun main(args: Array<String>) {
     val headless = args.any { it in HEADLESS_FLAGS }
@@ -96,6 +97,14 @@ fun main(args: Array<String>) {
         val id = args.getOrNull(index + 1).orEmpty()
         exitProcess(fetchOriginal(dataDir, id))
     }
+    args.indexOf("--models").takeIf { it >= 0 }?.let { index ->
+        exitProcess(
+            listModels(
+                baseUrl = args.getOrNull(index + 1).orEmpty(),
+                api = args.getOrNull(index + 2)?.takeIf { it in listOf("openai", "anthropic") } ?: "openai",
+            ),
+        )
+    }
     args.indexOf("--render").takeIf { it >= 0 }?.let { index ->
         val out = Paths.get(args.getOrNull(index + 1) ?: "shelf.png")
         fun option(name: String): String? =
@@ -115,6 +124,8 @@ fun main(args: Array<String>) {
                 tab = option("--tab"),
                 settingsPage = option("--settings"),
                 select = option("--select")?.toIntOrNull(),
+                aiKey = option("--ai-key"),
+                settleMillis = option("--settle")?.toLongOrNull() ?: 0L,
                 palette = args.contains("--palette"),
             ),
         )
@@ -125,6 +136,7 @@ fun main(args: Array<String>) {
         dataDir.resolve("settings.json").toString(),
         dataDir.resolve("settings-stamps.json").toString(),
     )
+    migrateLegacyAiSettings(settingsFile)
     val secrets = com.agentreader.mobile.secrets.createSecretStore("agentreader", dataDir.toString())
     // Older builds kept the keys in settings.json; move them on first launch.
     com.agentreader.mobile.sync.SecretMigration.migrate(settingsFile, secrets)
@@ -134,10 +146,22 @@ fun main(args: Array<String>) {
         store = SyncStore(dataDir.resolve("sync").toString()),
         secrets = secrets,
     )
-    val aiSettings = AiSettingsController(settingsFile, secrets)
+    val aiSettings = AiSettingsController(
+        settingsFile,
+        secrets,
+        environmentKey = environmentKey(
+            com.agentreader.mobile.ui.providerKeyEnv(
+                settingsFile.readValues()["aiBaseUrl"].orEmpty(),
+                settingsFile.readValues()["aiApi"].orEmpty().ifEmpty { "openai" },
+            ),
+        ),
+    )
 
     // `--open <file>`: import (dedup by content hash) and show a document straight away.
     val openPath = args.indexOf("--open").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
+
+    /** `--tab Settings --settings Ai` opens a page directly; also used by the screenshot harness. */
+    fun arg(name: String): String? = args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }
 
     val aiConfig: () -> AiConfig? = {
         val values = settingsFile.readValues()
@@ -145,11 +169,14 @@ fun main(args: Array<String>) {
         if (url.isBlank()) {
             null
         } else {
+            val api = values["aiApi"].orEmpty().ifEmpty { "openai" }
             AiConfig(
                 baseUrl = url,
-                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY).orEmpty(),
+                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY)
+                    .orEmpty()
+                    .ifBlank { environmentKey(com.agentreader.mobile.ui.providerKeyEnv(url, api)) },
                 model = values["aiModel"].orEmpty().ifEmpty { "gpt-4o-mini" },
-                api = values["aiApi"].orEmpty().ifEmpty { "openai" },
+                api = api,
             )
         }
     }
@@ -158,9 +185,12 @@ fun main(args: Array<String>) {
         if (values["webSearchEnabled"] != "1") {
             null
         } else {
+            val backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" }
             WebSearchConfig(
-                backend = values["webSearchBackend"].orEmpty().ifEmpty { "duckduckgo" },
-                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.WEB_SEARCH_API_KEY).orEmpty(),
+                backend = backend,
+                apiKey = secrets.get(com.agentreader.mobile.secrets.SecretKeys.WEB_SEARCH_API_KEY)
+                    .orEmpty()
+                    .ifBlank { com.agentreader.mobile.ui.searchKeyEnv(backend)?.let(::environmentKey).orEmpty() },
                 maxResults = values["webSearchMaxResults"]?.toIntOrNull()?.coerceIn(1, 10) ?: 5,
             )
         }
@@ -353,6 +383,8 @@ fun main(args: Array<String>) {
                 aiConfig = aiConfig,
                 webSearchConfig = webSearchConfig,
                 initialLayout = rememberedLayout.toKiteLayout(),
+                initialTab = arg("--tab"),
+                initialSettingsPage = arg("--settings"),
                 commands = commands,
                 onLayoutChanged = { mode ->
                     if (!ReaderLayoutPreference.write(settingsFile, mode)) {
@@ -478,6 +510,10 @@ private fun renderToPng(
     settingsPage: String? = null,
     select: Int? = null,
     palette: Boolean = false,
+    /** Screenshot hook: pretend this is the stored key, so the "bad paste" state can be rendered. */
+    aiKey: String? = null,
+    /** Extra milliseconds to let network-backed screens settle before the shot. */
+    settleMillis: Long = 0L,
 ): Int {
     // The harness draws the same composable as the window, so the device class has to be given
     // rather than inferred: `--width 2560 --density 2` is a 1280dp desktop window, while
@@ -503,6 +539,8 @@ private fun renderToPng(
         dataDir.resolve("settings.json").toString(),
         dataDir.resolve("settings-stamps.json").toString(),
     )
+    // Same migration as the windowed path, so a screenshot shows what the app would show.
+    migrateLegacyAiSettings(settings)
     val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     val state = ReaderAppState(engine, scope)
     if (docIndex != null) {
@@ -525,7 +563,9 @@ private fun renderToPng(
                 // A real controller (with an in-memory key store) so 设置 → AI 对话 can be screenshotted.
                 aiSettings = AiSettingsController(
                     settings,
-                    com.agentreader.mobile.secrets.InMemorySecretStore(),
+                    com.agentreader.mobile.secrets.InMemorySecretStore().apply {
+                        aiKey?.let { put(com.agentreader.mobile.secrets.SecretKeys.AI_API_KEY, it) }
+                    },
                 ),
                 initialLayout = ReaderLayoutPreference.read(settings).toKiteLayout(),
                 commands = commands,
@@ -557,6 +597,7 @@ private fun renderToPng(
     }
     // Covers and document opens are async: draw a few frames so the state settles.
     var image: org.jetbrains.skia.Image? = null
+    if (settleMillis > 0) Thread.sleep(settleMillis)
     repeat(8) {
         image = scene.render(it * 100_000_000L)
         Thread.sleep(120)
@@ -737,6 +778,69 @@ private fun selfCheck(dataDir: Path): Int {
     println(if (failures == 0) "SELF-CHECK: ok" else "SELF-CHECK: $failures failures")
     return if (failures == 0) 0 else 1
 }
+
+/**
+ * Adopts the Electron build's provider choice.
+ *
+ * The desktop app keeps providers in `models.json` and only the *selection* in
+ * `settings.json`'s `model` (`"opencode-go/mimo-v2.6-flash"`). The KMP settings are `aiBaseUrl` /
+ * `aiModel` / `aiApi`, so a user who has been running the Electron build for months opened the KMP
+ * app and was told there is no AI configuration at all. Migrate once, only when nothing is set here.
+ */
+internal fun migrateLegacyAiSettings(settings: SettingsFile) {
+    val values = settings.readValues()
+    if (values["aiBaseUrl"].orEmpty().isNotBlank()) return
+    val legacy = values["model"].orEmpty().trim()
+    if (!legacy.contains('/')) return
+    val providerId = legacy.substringBefore('/')
+    val modelId = legacy.substringAfter('/').trim()
+    if (modelId.isEmpty()) return
+    val preset = com.agentreader.mobile.ui.providerPresetById(providerId) ?: return
+
+    val next = values.toMutableMap()
+    next["aiBaseUrl"] = preset.baseUrl
+    next["aiModel"] = modelId
+    next["aiApi"] = preset.api
+    settings.writeValuesChanging(next, com.agentreader.mobile.sync.HlcClock(next["syncDeviceId"] ?: "local"))
+    System.err.println("[AgentReader] 已按桌面版的选择配置 AI：${preset.name} / $modelId")
+}
+
+/**
+ * `--models <baseUrl> [openai|anthropic]` prints what our own client sees at `/models`.
+ * It exists because "the model list is wrong" is otherwise impossible to answer from a screenshot.
+ */
+private fun listModels(baseUrl: String, api: String): Int {
+    if (baseUrl.isBlank()) {
+        System.err.println("用法：--models <baseUrl> [openai|anthropic]")
+        return 2
+    }
+    return runBlocking {
+        runCatching {
+            com.agentreader.mobile.ai.fetchModelIds(
+                com.agentreader.mobile.ai.AiConfig(
+                    baseUrl = baseUrl,
+                    apiKey = environmentKey(com.agentreader.mobile.ui.providerKeyEnv(baseUrl, api)),
+                    model = "",
+                    api = api,
+                ),
+            )
+        }.fold(
+            onSuccess = { ids ->
+                println("${ids.size} models from $baseUrl")
+                ids.forEach { println("  $it") }
+                0
+            },
+            onFailure = { failure ->
+                System.err.println("读取失败：${failure.message}")
+                1
+            },
+        )
+    }
+}
+
+/** Reads an API key from the environment; the Electron app has always supported these. */
+private fun environmentKey(name: String?): String =
+    name?.let { System.getenv(it) }?.let { raw -> com.agentreader.mobile.ai.sanitizeApiKey(raw) }.orEmpty()
 
 /** The directory this run ended up using, plus something to tell the user when it is not the usual one. */
 internal data class DataDirectory(val path: Path, val notice: String? = null)

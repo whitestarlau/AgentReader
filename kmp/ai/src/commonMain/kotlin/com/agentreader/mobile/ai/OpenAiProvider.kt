@@ -28,6 +28,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/** What the OpenCode gateways use to route a conversation to one upstream. */
+internal const val SESSION_HEADER = "x-opencode-session"
+
 private val json = Json { ignoreUnknownKeys = true }
 
 internal fun JsonObject.str(field: String): String? =
@@ -50,12 +53,18 @@ class OpenAiProvider(
         model: String,
         messages: List<ChatMessage>,
         tools: List<ToolDefinition>,
+        sessionId: String?,
     ): Flow<ProviderEvent> = flow {
+        // Before anything else: a key with a newline cannot even be put in a header.
+        val apiKey = requireApiKey(config.apiKey)
         val body = requestBody(model, messages, tools)
         val response = client.request(config.baseUrl.trimEnd('/') + "/chat/completions") {
             method = HttpMethod.Post
             contentType(ContentType.Application.Json)
-            header(HttpHeaders.Authorization, "Bearer ${config.apiKey}")
+            header(HttpHeaders.Authorization, "Bearer $apiKey")
+            // OpenCode's gateways route on this header and reject requests without it; harmless
+            // everywhere else, and the desktop app has always sent it.
+            sessionId?.takeIf { it.isNotBlank() }?.let { header(SESSION_HEADER, it) }
             setBody(body.toString())
         }
         if (response.status.value !in 200..299) {

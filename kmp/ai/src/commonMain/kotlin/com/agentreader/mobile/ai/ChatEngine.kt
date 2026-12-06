@@ -26,6 +26,8 @@ class ChatEngine(
     private val config: AiConfig,
     private val tools: ToolBox? = null,
     private val maxTurns: Int = 8,
+    /** Conversation id, forwarded as `x-opencode-session` so gateways can route the session. */
+    private val sessionId: String? = null,
 ) {
     suspend fun run(history: MutableList<ChatMessage>): Flow<ChatEvent> = flow {
         var turn = 0
@@ -36,7 +38,7 @@ class ChatEngine(
             val text = StringBuilder()
             var stop: String? = null
             try {
-                provider.stream(config.model, history, tools?.definitions.orEmpty()).collect { event ->
+                provider.stream(config.model, history, tools?.definitions.orEmpty(), sessionId).collect { event ->
                     when (event) {
                         is ProviderEvent.Text -> {
                             text.append(event.delta)

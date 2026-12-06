@@ -43,6 +43,54 @@ class OpenAiProviderTest {
     }
 
     @Test
+    fun theSessionHeaderIsSentWhenThereIsAConversation() = runTest {
+        var session: String? = null
+        val client = HttpClient(
+            MockEngine { request ->
+                session = request.headers["x-opencode-session"]
+                respond(sse("""data: [DONE]"""), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/event-stream"))
+            },
+        )
+        val provider = OpenAiProvider(client, AiConfig("https://opencode.ai/zen/go/v1", "key", "model"))
+        provider.stream("model", listOf(ChatMessage("user", "hi")), emptyList(), sessionId = "conv-1").toList()
+
+        // Without this the OpenCode gateways answer 400: "missing x-opencode-session".
+        assertEquals("conv-1", session)
+    }
+
+    @Test
+    fun noSessionHeaderWithoutAConversation() = runTest {
+        var session: String? = "unset"
+        val client = HttpClient(
+            MockEngine { request ->
+                session = request.headers["x-opencode-session"]
+                respond(sse("""data: [DONE]"""), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/event-stream"))
+            },
+        )
+        val provider = OpenAiProvider(client, AiConfig("https://api.openai.com/v1", "key", "model"))
+        provider.stream("model", listOf(ChatMessage("user", "hi")), emptyList()).toList()
+
+        assertEquals(null, session)
+    }
+
+    @Test
+    fun aKeyWithANewlineFailsAsAnAiExceptionNotAHeaderCrash() = runTest {
+        // Before this guard the HTTP client threw IllegalArgumentException while building the
+        // request, which surfaced as "contains illegal character '\n'" instead of a useful message.
+        val client = HttpClient(MockEngine { respond(sse("""data: [DONE]"""), HttpStatusCode.OK) })
+        val provider = OpenAiProvider(
+            client,
+            AiConfig("https://api.openai.com/v1", "HTTP 400: missing x-opencode-session\ndocs/console/go/", "model"),
+        )
+        val failure = runCatching {
+            provider.stream("model", listOf(ChatMessage("user", "hi")), emptyList()).toList()
+        }.exceptionOrNull()
+
+        assertTrue(failure is AiException, "expected AiException, got $failure")
+        assertTrue(failure.message!!.contains("不是密钥"), failure.message)
+    }
+
+    @Test
     fun httpErrorBecomesAnException() = runTest {
         val client = HttpClient(MockEngine { respond("nope", HttpStatusCode.Unauthorized) })
         val provider = OpenAiProvider(client, AiConfig("https://api.test/v1", "bad", "model"))

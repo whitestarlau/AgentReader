@@ -19,20 +19,48 @@ class DesktopSecretStore(
     private val fallback = File(directory, "secrets.properties")
     private val lock = Any()
 
-    override fun get(key: String): String? = when {
-        isMac -> keychainFind(key)
-        else -> readFallback()[key]
+    /**
+     * Keychain first, then the `0600` file.
+     *
+     * The fallback is not a nicety: `/usr/bin/security add-generic-password` is refused outright on
+     * some machines (sandboxed shells, locked keychains, "Operation not permitted"), and when that
+     * only produced a swallowed error the app told the user there was no API key after they had
+     * typed one. A key that cannot be read back is worse than a key stored in a 0600 file.
+     */
+    override fun get(key: String): String? {
+        if (isMac) keychainFind(key)?.takeIf { it.isNotEmpty() }?.let { return it }
+        return readFallback()[key]
     }
 
     override fun put(key: String, value: String?) {
         if (isMac) {
-            if (value.isNullOrBlank()) keychainDelete(key) else keychainAdd(key, value)
-        } else {
-            synchronized(lock) {
-                val all = readFallback().toMutableMap()
-                if (value.isNullOrBlank()) all.remove(key) else all[key] = value
-                writeFallback(all)
+            val stored = if (value.isNullOrBlank()) {
+                keychainDelete(key)
+                true
+            } else {
+                keychainAdd(key, value) && keychainFind(key) == value
             }
+            if (stored) {
+                // Drop a stale copy from a previous fallback, so the two stores cannot disagree.
+                synchronized(lock) {
+                    val all = readFallback()
+                    if (key in all) {
+                        val trimmed = all.toMutableMap()
+                        trimmed.remove(key)
+                        runCatching { writeFallback(trimmed) }
+                    }
+                }
+                return
+            }
+            if (value.isNullOrBlank()) return
+            System.err.println(
+                "[secrets] 钥匙串拒绝写入 $key（登录钥匙串被锁/沙盒/权限），改存 ${fallback.absolutePath}（仅本人可读）",
+            )
+        }
+        synchronized(lock) {
+            val all = readFallback().toMutableMap()
+            if (value.isNullOrBlank()) all.remove(key) else all[key] = value
+            writeFallback(all)
         }
     }
 
@@ -51,24 +79,39 @@ class DesktopSecretStore(
         if (process.exitValue() != 0 || output.isEmpty()) null else output
     }.getOrNull()
 
-    private fun keychainAdd(key: String, value: String) {
-        runCatching {
-            ProcessBuilder(
-                "security", "add-generic-password",
-                "-U", "-s", service(key), "-a", key, "-w", value,
-                "-T", "/usr/bin/security", "-T", "/usr/libexec/securityd",
-            ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
-                .also { it.waitFor(10, TimeUnit.SECONDS) }
+    /**
+     * Adds (or updates) an item and reports whether it really landed.
+     *
+     * `-T /usr/libexec/securityd` used to be passed as a second trusted application; that path does
+     * not exist on current macOS, so `security` failed with `UNIX[No such file or directory]` and the
+     * key was never stored — silently, because the exit code was ignored.
+     */
+    private fun keychainAdd(key: String, value: String): Boolean = runCatching {
+        val process = ProcessBuilder(
+            "security", "add-generic-password",
+            "-U", "-s", service(key), "-a", key, "-w", value,
+            "-T", "/usr/bin/security",
+        ).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
+        // Drain the output, otherwise a chatty `security` can fill the pipe and stall.
+        val output = process.inputStream.bufferedReader().readText().trim()
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return@runCatching false
         }
-    }
+        if (process.exitValue() != 0) {
+            System.err.println("[secrets] security add-generic-password 失败：$output")
+            false
+        } else {
+            true
+        }
+    }.getOrDefault(false)
 
-    private fun keychainDelete(key: String) {
-        runCatching {
-            ProcessBuilder("security", "delete-generic-password", "-s", service(key), "-a", key)
-                .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
-                .also { it.waitFor(10, TimeUnit.SECONDS) }
-        }
-    }
+    private fun keychainDelete(key: String): Boolean = runCatching {
+        val process = ProcessBuilder("security", "delete-generic-password", "-s", service(key), "-a", key)
+            .redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))).start()
+        process.inputStream.bufferedReader().readText()
+        process.waitFor(10, TimeUnit.SECONDS)
+    }.getOrDefault(false)
 
     private fun service(key: String): String = "$namespace.$key"
 

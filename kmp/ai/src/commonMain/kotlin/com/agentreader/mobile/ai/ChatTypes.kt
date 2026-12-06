@@ -56,6 +56,13 @@ interface ChatProvider {
         model: String,
         messages: List<ChatMessage>,
         tools: List<ToolDefinition>,
+        /**
+         * Stable id for this conversation, sent as `x-opencode-session`.
+         *
+         * The OpenCode gateways answer 400 without it ("cannot be routed efficiently … missing
+         * x-opencode-session"), and the Electron build has always passed the conversation id here.
+         */
+        sessionId: String? = null,
     ): Flow<ProviderEvent>
 }
 

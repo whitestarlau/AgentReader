@@ -101,6 +101,8 @@ fun ReaderScreen(
     ttsSettings: com.agentreader.mobile.sync.SettingsFile?,
     externalController: com.agentreader.mobile.tts.ReadAloudController?,
     onReadAloudActiveChanged: ((Boolean) -> Unit)?,
+    /** Jump to 设置 → AI 对话; null hides the shortcut in the chat panel. */
+    onOpenAiSettings: (() -> Unit)? = null,
     pendingAnnotationId: String? = null,
     onPendingAnnotationConsumed: () -> Unit = {},
     startWithChat: Boolean = false,
@@ -652,6 +654,7 @@ fun ReaderScreen(
                             }
                             view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
                         },
+                        onOpenAiSettings = onOpenAiSettings,
                     )
                 }
             }
@@ -772,6 +775,7 @@ fun ReaderScreen(
                                 view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
                             },
                             modifier = Modifier.fillMaxSize(),
+                            onOpenAiSettings = onOpenAiSettings,
                         )
                     }
                     DesktopColumnDivider()
@@ -798,6 +802,7 @@ fun ReaderScreen(
                             onDraftConsumed = { quoteForChat = null },
                             onExport = { file -> saveFile?.invoke(file.name, file.mimeType, file.bytes) },
                             modifier = Modifier.weight(1f).fillMaxWidth(),
+                            onOpenSettings = onOpenAiSettings,
                         )
                     }
                 }
@@ -864,6 +869,7 @@ fun ReaderScreen(
                                 view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
                             },
                             modifier = Modifier.weight(1f),
+                            onOpenAiSettings = onOpenAiSettings,
                         )
                     }
                 }
@@ -1267,6 +1273,7 @@ private fun ReaderPanelBody(
     onPickAnnotation: (Annotation) -> Unit,
     onDeleteAnnotation: (Annotation) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAiSettings: (() -> Unit)? = null,
 ) {
     when (panel) {
         ReaderPanel.Toc -> TocContent(
@@ -1298,6 +1305,7 @@ private fun ReaderPanelBody(
             onDraftConsumed = onQuoteConsumed,
             onExport = { file -> saveFile?.invoke(file.name, file.mimeType, file.bytes) },
             modifier = modifier,
+            onOpenSettings = onOpenAiSettings,
         )
         ReaderPanel.Player -> ReadAloudPlayer(
             status = ttsController?.status ?: com.agentreader.mobile.tts.ReadAloudStatus(),

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,11 +21,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -300,37 +305,271 @@ private fun AiSettings(ai: AiSettingsController?) {
     val scope = rememberCoroutineScope()
     var probing by remember { mutableStateOf(false) }
     var probe by remember { mutableStateOf<com.agentreader.mobile.ai.AiProbeResult?>(null) }
+
+    // Which chip is lit: the preset the address happens to match, else 自定义.
+    var provider by remember {
+        mutableStateOf(matchProviderPreset(ai.baseUrl)?.id ?: if (ai.baseUrl.isBlank()) "" else "custom")
+    }
+    val preset = AiProviderPresets.firstOrNull { it.id == provider }
+
+    var revealKey by remember { mutableStateOf(false) }
+
+    // The provider publishes its own model list; a hard-coded one is wrong within a release.
+    var liveModels by remember { mutableStateOf<List<String>?>(null) }
+    var modelsLoading by remember { mutableStateOf(false) }
+    var modelsError by remember { mutableStateOf<String?>(null) }
+    var modelsReload by remember { mutableStateOf(0) }
+    var modelMenu by remember { mutableStateOf(false) }
+
+    // Edits are persisted shortly after they happen: selecting a provider and pasting a key but
+    // never pressing 保存 used to leave the reader insisting there is no AI configuration. Nothing
+    // is written while the page sits untouched, so merely opening it does not stamp empty values.
+    var openedWith by remember { mutableStateOf(ai.fingerprint()) }
+    // Leaving the page kills the debounced effect below, so save on the way out too — otherwise
+    // typing a key and immediately going back to the book loses it.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (ai.fingerprint() != openedWith) runCatching { ai.save() }
+        }
+    }
+    LaunchedEffect(ai.fingerprint()) {
+        kotlinx.coroutines.delay(600)
+        if (ai.fingerprint() != openedWith) {
+            ai.save()
+            openedWith = ai.fingerprint()
+            saved = true
+        }
+    }
+
+    LaunchedEffect(ai.baseUrl, ai.api, modelsReload) {
+        val base = ai.baseUrl.trim()
+        liveModels = null
+        modelsError = null
+        if (base.isEmpty()) return@LaunchedEffect
+        modelsLoading = true
+        runCatching {
+            com.agentreader.mobile.ai.fetchModelIds(
+                com.agentreader.mobile.ai.AiConfig(base, effectiveKey(ai), ai.model.trim(), ai.api),
+            )
+        }
+            .onSuccess {
+                liveModels = it
+                println("AR-MODELS: ${it.size} from $base")
+            }
+            .onFailure {
+                modelsError = it.message ?: "读不到模型列表"
+                println("AR-MODELS: failed for $base — ${it.message}")
+            }
+        modelsLoading = false
+    }
+
+    var backend by remember {
+        mutableStateOf(matchSearchBackend(ai.webSearchBackend)?.id ?: if (ai.webSearchBackend.isBlank()) "duckduckgo" else "custom")
+    }
+    val backendPreset = matchSearchBackend(backend)
+
+    val endpoint = aiChatEndpoint(ai.baseUrl, ai.api)
+
     SettingsForm {
         Text(
-            "接口地址填到 /v1 为止，例如 https://api.openai.com/v1；Anthropic 用 https://api.anthropic.com。",
+            "选一个提供商就行：地址、API 形态和常用模型都会填好，Key 填一次存在系统钥匙串。",
             style = MaterialTheme.typography.bodySmall,
             color = LocalArColors.current.textMuted,
         )
+
+        SectionLabel("提供商")
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (option in AiProviderPresets) {
+                ArChip(
+                    option.name,
+                    provider == option.id,
+                    onClick = {
+                        provider = option.id
+                        ai.baseUrl = option.baseUrl
+                        ai.api = option.api
+                        // A model from another provider would 404 here; only fill when blank or foreign.
+                        val foreign = ai.model.isBlank() || AiProviderPresets
+                            .filter { it.id != option.id }
+                            .any { ai.model in it.models }
+                        if (foreign) ai.model = option.models.first()
+                        saved = false
+                        probe = null
+                    },
+                )
+            }
+            ArChip("自定义", provider == "custom", onClick = { provider = "custom"; saved = false; probe = null })
+        }
+        if (preset != null) {
+            Text(
+                "Key 可以只放在环境变量 ${preset.keyEnv}（桌面版会读），也可以填在下面——填了会存进系统钥匙串，不进 settings.json。",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+
         SettingsField(
             value = ai.baseUrl,
-            onValueChange = { ai.baseUrl = it; saved = false },
+            onValueChange = {
+                ai.baseUrl = it
+                provider = matchProviderPreset(it)?.id ?: "custom"
+                saved = false
+                probe = null
+            },
             label = "接口地址",
-            placeholder = "https://api.openai.com/v1",
+            placeholder = "选上面的提供商，或填 https://…/v1",
         )
+        if (endpoint.isNotEmpty()) {
+            Text(
+                "实际请求：$endpoint",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                color = LocalArColors.current.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        SectionLabel("模型")
+        val models = liveModels ?: preset?.models.orEmpty()
+        if (models.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (model in models.take(12)) {
+                    ArChip(
+                        model,
+                        ai.model == model,
+                        onClick = { ai.model = model; saved = false; probe = null },
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box {
+                ArInlineAction(
+                    when {
+                        modelsLoading -> "正在读取模型列表…"
+                        liveModels != null -> "全部 ${liveModels!!.size} 个模型"
+                        else -> "查看全部模型"
+                    },
+                    onClick = { modelMenu = true },
+                    color = LocalArColors.current.textMuted,
+                )
+                DropdownMenu(
+                    expanded = modelMenu,
+                    onDismissRequest = { modelMenu = false },
+                    modifier = Modifier.heightIn(max = 340.dp),
+                ) {
+                    val all = liveModels ?: preset?.models.orEmpty()
+                    if (all.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("先选提供商，或填好接口地址") },
+                            onClick = { modelMenu = false },
+                        )
+                    }
+                    for (id in all) {
+                        DropdownMenuItem(
+                            text = { Text(if (id == ai.model) "✓ $id" else id) },
+                            onClick = {
+                                ai.model = id
+                                modelMenu = false
+                                saved = false
+                                probe = null
+                            },
+                        )
+                    }
+                }
+            }
+            ArInlineAction(
+                "刷新",
+                onClick = {
+                    modelMenu = false
+                    modelsReload++
+                },
+                color = LocalArColors.current.textMuted,
+            )
+            if (liveModels != null) {
+                Text(
+                    "来自 ${ai.baseUrl.trimEnd('/')}/models",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalArColors.current.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        modelsError?.let { message ->
+            Text(
+                "读不到模型列表：$message（下面是内置的常用模型，也可以直接手填模型名）",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
         SettingsField(
             value = ai.model,
-            onValueChange = { ai.model = it; saved = false },
+            onValueChange = { ai.model = it; saved = false; probe = null },
             label = "模型",
-            placeholder = "gpt-4o-mini",
+            placeholder = preset?.models?.firstOrNull() ?: "gpt-4o-mini",
         )
+        Text(
+            "模型名可以直接手填；「全部模型」来自提供商自己的 /models 接口。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+
         SettingsField(
             value = ai.apiKey,
-            onValueChange = { ai.apiKey = it; saved = false },
-            label = "API Key",
-            password = true,
+            onValueChange = { ai.apiKey = it; saved = false; probe = null },
+            label = if (ai.environmentKey.isNotBlank()) "API Key（已从环境变量读到，可留空）" else "API Key",
+            // Revealable on purpose: a password field hides a wrong paste until something explodes.
+            password = !revealKey,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (api in listOf("openai", "anthropic")) {
-                ArChip(
-                    api,
-                    ai.api == api,
-                    { ai.api = api; saved = false },
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ArInlineAction(if (revealKey) "隐藏" else "显示", { revealKey = !revealKey }, color = LocalArColors.current.textMuted)
+            if (ai.apiKey.isNotBlank()) {
+                ArInlineAction("清空", {
+                    ai.apiKey = ""
+                    saved = false
+                    probe = null
+                }, color = LocalArColors.current.textMuted)
+                Text(
+                    "${com.agentreader.mobile.ai.sanitizeApiKey(ai.apiKey).length} 个字符",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalArColors.current.textFaint,
                 )
+            }
+        }
+        com.agentreader.mobile.ai.apiKeyProblem(ai.apiKey)?.let { problem ->
+            Text(
+                problem,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (ai.environmentKey.isNotBlank() && ai.apiKey.isBlank()) {
+            Text(
+                "正在使用环境变量里的 Key；填在下面会覆盖它。",
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.success,
+            )
+        }
+        if (preset == null) {
+            // Only a hand-typed endpoint needs the API flavour spelled out.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (api in listOf("openai", "anthropic")) {
+                    ArChip(api, ai.api == api, { ai.api = api; saved = false; probe = null })
+                }
             }
         }
 
@@ -348,18 +587,46 @@ private fun AiSettings(ai: AiSettingsController?) {
                 color = LocalArColors.current.textMuted,
             )
         }
-        SettingsField(
-            value = ai.webSearchBackend,
-            onValueChange = { ai.webSearchBackend = it; saved = false },
-            label = "搜索后端",
-            placeholder = "duckduckgo / tavily / brave / exa",
-        )
-        SettingsField(
-            value = ai.webSearchApiKey,
-            onValueChange = { ai.webSearchApiKey = it; saved = false },
-            label = "搜索 API Key（DuckDuckGo 不需要）",
-            password = true,
-        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (option in SearchBackendPresets) {
+                ArChip(
+                    if (option.needsKey) option.name else "${option.name} · 免 Key",
+                    backend == option.id,
+                    onClick = {
+                        backend = option.id
+                        ai.webSearchBackend = option.id
+                        saved = false
+                    },
+                )
+            }
+            ArChip("自定义", backend == "custom", onClick = { backend = "custom"; saved = false })
+        }
+        backendPreset?.hint?.let { hint ->
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
+        if (backend == "custom") {
+            SettingsField(
+                value = ai.webSearchBackend,
+                onValueChange = { ai.webSearchBackend = it; saved = false },
+                label = "搜索后端",
+                placeholder = "duckduckgo / tavily / brave / exa",
+            )
+        }
+        if (backendPreset?.needsKey == true) {
+            SettingsField(
+                value = ai.webSearchApiKey,
+                onValueChange = { ai.webSearchApiKey = it; saved = false },
+                label = "${backendPreset.name} API Key",
+                password = true,
+            )
+        }
 
         ArButton(
             if (saved) "已保存" else "保存 AI 设置",
@@ -387,7 +654,7 @@ private fun AiSettings(ai: AiSettingsController?) {
                         probe = com.agentreader.mobile.ai.probeAiConnection(
                             com.agentreader.mobile.ai.AiConfig(
                                 baseUrl = ai.baseUrl.trim(),
-                                apiKey = ai.apiKey.trim(),
+                                apiKey = ai.effectiveApiKey(),
                                 model = ai.model.trim(),
                                 api = ai.api,
                             ),
@@ -414,7 +681,7 @@ private fun AiSettings(ai: AiSettingsController?) {
             color = LocalArColors.current.textMuted,
         )
         Text(
-            "Key 与密码写在本机钥匙串里；settings.json 只保存地址、模型和非敏感选项。",
+            "Key 与密码写在本机钥匙串里；settings.json 只保存地址、模型和非敏感选项。地址与模型会随同步带走，Key 不会。",
             style = MaterialTheme.typography.bodySmall,
             color = LocalArColors.current.textMuted,
         )
@@ -885,3 +1152,6 @@ private fun SettingsField(
         shape = MaterialTheme.shapes.small,
     )
 }
+
+/** The key a background call should use: the field, else the environment. */
+private fun effectiveKey(ai: AiSettingsController): String = ai.effectiveApiKey()

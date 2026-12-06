@@ -27,9 +27,17 @@ data class AiProbeResult(val ok: Boolean, val message: String)
  * A `/models` call would prove the address and the key but not the model, and a model name typo is
  * exactly the mistake this button is meant to catch. One token costs a rounding error.
  */
-suspend fun probeAiConnection(config: AiConfig, timeoutMillis: Long = 15_000): AiProbeResult {
+suspend fun probeAiConnection(
+    config: AiConfig,
+    timeoutMillis: Long = 15_000,
+    /** OpenCode gateways need `x-opencode-session`; the probe sends one so it tests the real path. */
+    sessionId: String = "agentreader-probe",
+): AiProbeResult {
     if (config.baseUrl.isBlank()) return AiProbeResult(false, "先填接口地址")
     if (config.model.isBlank()) return AiProbeResult(false, "先填模型名")
+    val apiKey = runCatching { requireApiKey(config.apiKey) }.getOrElse { failure ->
+        return AiProbeResult(false, failure.message ?: "API Key 有问题")
+    }
 
     val anthropic = config.api.equals("anthropic", ignoreCase = true)
     val url = config.baseUrl.trimEnd('/') + if (anthropic) "/messages" else "/chat/completions"
@@ -58,10 +66,11 @@ suspend fun probeAiConnection(config: AiConfig, timeoutMillis: Long = 15_000): A
                 method = HttpMethod.Post
                 contentType(ContentType.Application.Json)
                 if (anthropic) {
-                    header("x-api-key", config.apiKey)
+                    header("x-api-key", apiKey)
                     header("anthropic-version", "2023-06-01")
                 } else {
-                    header(HttpHeaders.Authorization, "Bearer ${config.apiKey}")
+                    header(HttpHeaders.Authorization, "Bearer $apiKey")
+                    if (sessionId.isNotBlank()) header(SESSION_HEADER, sessionId)
                 }
                 setBody(body)
             }

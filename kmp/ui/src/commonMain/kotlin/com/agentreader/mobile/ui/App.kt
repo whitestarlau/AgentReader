@@ -118,6 +118,13 @@ fun AgentReaderApp(
                 ?: AppTab.Shelf,
         )
     }
+    // Which settings page to open next; the chat panel's "去设置" shortcut sets it to Ai.
+    var settingsInitialPage by remember { mutableStateOf(initialSettingsPage) }
+    val openAiSettings: () -> Unit = {
+        settingsInitialPage = "Ai"
+        state.backToShelf()
+        tab = AppTab.Settings
+    }
     var pending by remember { mutableStateOf<PendingReader?>(null) }
 
     LaunchedEffect(appearanceSettings) {
@@ -158,6 +165,7 @@ fun AgentReaderApp(
                         ReaderScreen(
                             state = state,
                             doc = doc,
+                            onOpenAiSettings = openAiSettings,
                             appearance = appearance,
                             onAppearanceChange = changeAppearance,
                             aiConfig = aiConfig,
@@ -236,7 +244,7 @@ fun AgentReaderApp(
                                     onChangeDataDirectory = onChangeDataDirectory,
                                     onResetDataDirectory = onResetDataDirectory,
                                     onRevealDataDirectory = onRevealDataDirectory,
-                                    initialPage = initialSettingsPage,
+                                    initialPage = settingsInitialPage,
                                 )
                             }
                         }

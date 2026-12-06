@@ -13,11 +13,14 @@ class ChatEngineTest {
 
     private class ScriptedProvider(private val turns: List<List<ProviderEvent>>) : ChatProvider {
         var calls = 0
+        var lastSessionId: String? = null
         override suspend fun stream(
             model: String,
             messages: List<ChatMessage>,
             tools: List<ToolDefinition>,
+            sessionId: String?,
         ): Flow<ProviderEvent> = flow {
+            lastSessionId = sessionId
             val events = turns[calls++]
             for (event in events) emit(event)
         }
@@ -63,12 +66,22 @@ class ChatEngineTest {
     }
 
     @Test
+    fun theConversationIdIsForwardedAsTheSessionId() = runTest {
+        val provider = ScriptedProvider(listOf(listOf(ProviderEvent.Done("stop"))))
+        ChatEngine(provider, AiConfig("https://x", "k", "m"), sessionId = "conv-42")
+            .run(mutableListOf())
+            .toList()
+        assertEquals("conv-42", provider.lastSessionId)
+    }
+
+    @Test
     fun providerFailureBecomesAnErrorEvent() = runTest {
         val provider = object : ChatProvider {
             override suspend fun stream(
                 model: String,
                 messages: List<ChatMessage>,
                 tools: List<ToolDefinition>,
+                sessionId: String?,
             ): Flow<ProviderEvent> = flow { throw AiException("boom") }
         }
         val events = ChatEngine(provider, AiConfig("https://x", "k", "m")).run(mutableListOf()).toList()
