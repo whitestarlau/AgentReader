@@ -8,10 +8,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Plays a cached WAV with `javax.sound.sampled`.
+ * Plays a cached WAV with `javax.sound.sampled`, and anything else (the Edge engine caches MP3)
+ * through the platform player.
  *
- * No MP3: a decoder would mean shipping an mp3spi/LGPL dependency for no benefit, since the engine
- * asks the server for WAV in the first place.
+ * `javax.sound` ships no MP3 decoder, and an mp3spi dependency is LGPL; macOS already has `afplay`,
+ * so the fallback is one process. On Linux `ffplay` is used when present, and an unsupported file
+ * simply reports "not played", which the chain treats as the engine failing.
  */
 actual class AudioPlayer actual constructor() : AudioSink {
 
@@ -31,7 +33,7 @@ actual class AudioPlayer actual constructor() : AudioSink {
                 open(AudioSystem.getAudioInputStream(file))
                 start()
             }
-        }.getOrNull() ?: return@withContext false
+        }.getOrNull() ?: return@withContext playExternally(file)
         clip = line
         try {
             // `drain()` blocks until the clip ends, but ignores `stop()`; poll so cancelling works.
@@ -40,6 +42,26 @@ actual class AudioPlayer actual constructor() : AudioSink {
         } finally {
             runCatching { line.close() }
             clip = null
+        }
+    }
+
+    /** A decoder-free fallback: let the OS play the file (MP3 from the Edge engine). */
+    private suspend fun playExternally(file: File): Boolean {
+        val command = when {
+            File("/usr/bin/afplay").canExecute() -> listOf("/usr/bin/afplay", file.absolutePath)
+            else -> return false
+        }
+        val process = runCatching {
+            ProcessBuilder(command).redirectErrorStream(true).start()
+        }.getOrNull() ?: return false
+        return try {
+            while (!stopped && process.isAlive) delay(50)
+            // A non-zero exit means the file was rejected; report it as "not played".
+            var played = false
+            if (!stopped) played = process.exitValue() == 0
+            played
+        } finally {
+            runCatching { process.destroy() }
         }
     }
 

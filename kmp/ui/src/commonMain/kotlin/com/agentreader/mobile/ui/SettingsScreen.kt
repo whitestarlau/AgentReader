@@ -832,6 +832,8 @@ private fun ReadAloudSettings(
     var model by remember { mutableStateOf(ReadAloudPreference.model(settings)) }
     var voice by remember { mutableStateOf(ReadAloudPreference.voice(settings)) }
     var apiKey by remember { mutableStateOf(onlineTtsKeyProvider?.invoke().orEmpty()) }
+    var edgeEnabled by remember { mutableStateOf(ReadAloudPreference.edgeEnabled(settings)) }
+    var edgeVoice by remember { mutableStateOf(ReadAloudPreference.edgeVoice(settings)) }
 
     SettingsForm {
         Text(
@@ -874,6 +876,57 @@ private fun ReadAloudSettings(
             },
             modifier = Modifier.fillMaxWidth(),
         )
+
+        SectionLabel("Edge 朗读（微软，免费）")
+        Text(
+            "不用 Key，中文音色接近真人；会把这句正文发到微软的服务器，介意就关掉。" +
+                "它排在本机语音前面，网络不好时会自动退回本机语音。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable {
+                    edgeEnabled = !edgeEnabled
+                    ReadAloudPreference.writeEdge(settings, edgeEnabled, edgeVoice)
+                }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (edgeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (edgeEnabled) {
+                    ArIconGlyph(ArIcon.Check, Modifier.size(11.dp), MaterialTheme.colorScheme.onPrimary, 2.6f)
+                }
+            }
+            Text(if (edgeEnabled) "已启用 Edge 朗读" else "已关闭 Edge 朗读", style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (option in com.agentreader.mobile.tts.EdgeVoices.mandarin) {
+                ArChip(
+                    option.label,
+                    edgeVoice == option.id,
+                    {
+                        edgeVoice = option.id
+                        ReadAloudPreference.writeEdge(settings, edgeEnabled, option.id)
+                    },
+                    icon = if (edgeVoice == option.id) ArIcon.Headphones else null,
+                )
+            }
+        }
 
         SectionLabel("引擎策略")
         Text(

@@ -31,13 +31,24 @@ class ReadAloudHost(context: Context) {
         cacheDirectory = java.io.File(context.filesDir, "tts-cache").absolutePath,
     )
 
+    /** 微软的免费朗读端点；不需要 Key，用不用由设置里的开关决定。 */
+    private val edgeVoice = com.agentreader.mobile.tts.createEdgeTtsEngine(
+        config = { edgeConfigProvider() },
+        cacheDirectory = java.io.File(context.filesDir, "tts-cache").absolutePath,
+    )
+
     private var configProvider: () -> com.agentreader.mobile.tts.OpenAiTtsConfig = {
         com.agentreader.mobile.tts.OpenAiTtsConfig(baseUrl = "", apiKey = "")
     }
 
+    private var edgeConfigProvider: () -> com.agentreader.mobile.tts.EdgeTtsConfig = {
+        com.agentreader.mobile.tts.EdgeTtsConfig(enabled = false)
+    }
+
     val controller = ReadAloudController(
         scope = scope,
-        chain = TtsChain(listOf(deviceVoice, onlineVoice), TtsEngineMode.Auto),
+        // Edge 排在系统语音前面：好听得多，而且失败会自动落到本机语音（auto 模式）。
+        chain = TtsChain(listOf(deviceVoice, onlineVoice, edgeVoice), TtsEngineMode.Auto),
         textProvider = { "" },
     )
 
@@ -70,6 +81,11 @@ class ReadAloudHost(context: Context) {
      */
     fun applyOnlineConfig(config: () -> com.agentreader.mobile.tts.OpenAiTtsConfig) {
         configProvider = config
+    }
+
+    /** Edge 的开关与音色；和在线语音一样每次开始朗读前重读，设置改完立即生效。 */
+    fun applyEdgeConfig(config: () -> com.agentreader.mobile.tts.EdgeTtsConfig) {
+        edgeConfigProvider = config
     }
 
     fun isSpeaking(): Boolean = controller.status.state != ReadAloudState.Idle

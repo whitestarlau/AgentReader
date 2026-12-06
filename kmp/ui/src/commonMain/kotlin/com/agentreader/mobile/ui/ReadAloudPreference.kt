@@ -15,6 +15,8 @@ object ReadAloudPreference {
     private const val BASE_URL_KEY = "ttsBaseUrl"
     private const val MODEL_KEY = "ttsModel"
     private const val VOICE_KEY = "ttsVoice"
+    private const val EDGE_ENABLED_KEY = "ttsEdgeEnabled"
+    private const val EDGE_VOICE_KEY = "ttsEdgeVoice"
 
     /** Voices every OpenAI-compatible server understands. */
     val VOICES: List<String> = listOf("alloy", "echo", "fable", "onyx", "nova", "shimmer")
@@ -31,6 +33,27 @@ object ReadAloudPreference {
         values[MODEL_KEY] = model.trim().ifEmpty { "tts-1" }
         values[VOICE_KEY] = voice.trim().ifEmpty { "alloy" }
         settings.writeValuesChanging(values, HlcClock(values["syncDeviceId"] ?: "local"))
+    }
+
+    /**
+     * Edge 朗读默认开启：和桌面版一样，免费的那层先试，失败再退回本机语音。
+     * 它会把这句正文发到微软的服务器，所以给了一个开关。
+     */
+    fun edgeEnabled(settings: SettingsFile): Boolean =
+        settings.readValues()[EDGE_ENABLED_KEY] != "0"
+
+    fun edgeVoice(settings: SettingsFile): String =
+        settings.readValues()[EDGE_VOICE_KEY].orEmpty()
+            .ifEmpty { com.agentreader.mobile.tts.DEFAULT_EDGE_VOICE }
+
+    fun writeEdge(settings: SettingsFile, enabled: Boolean, voice: String) {
+        write(
+            settings,
+            mapOf(
+                EDGE_ENABLED_KEY to if (enabled) "1" else "0",
+                EDGE_VOICE_KEY to voice.trim().ifEmpty { com.agentreader.mobile.tts.DEFAULT_EDGE_VOICE },
+            ),
+        )
     }
 
     /** 0.5× … 2.5×, defaulting to normal speed. Out-of-range values are clamped, not rejected. */

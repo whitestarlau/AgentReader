@@ -30,6 +30,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.okio)
             implementation(libs.ktor.client.core)
+            // Edge 朗读（微软 read-aloud 端点）是 WebSocket 协议，音频从二进制帧里来。
+            implementation(libs.ktor.client.websockets)
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
@@ -50,4 +52,10 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
     }
+}
+
+// Live tests (EdgeTtsLiveTest) are skipped unless EDGE_TTS_LIVE=1; a forked test JVM does not see
+// the Gradle client's environment on its own, so forward the one flag that turns them on.
+tasks.withType<Test>().configureEach {
+    environment("EDGE_TTS_LIVE", System.getenv("EDGE_TTS_LIVE") ?: "")
 }

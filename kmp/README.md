@@ -202,6 +202,24 @@ python3 tools/make-icons.py --check  # 只报告缺了什么，不写文件
 所以 `./run.sh dev` 的菜单里也不会再出现 `MainKt`。窗口标题始终是 `AgentReader` /
 `<书名> — AgentReader`。
 
+## 朗读
+
+按句推进，翻页后自动接着读。三个引擎串成一条链（`TtsChain`），失败自动降级：
+
+| 引擎 | 平台 | 条件 | 说明 |
+| --- | --- | --- | --- |
+| Edge 朗读 | 全平台 | 默认开启，可在设置里关 | 微软的免费 read-aloud 端点，免 Key，中文自然；句子会发到微软服务器 |
+| 在线语音（OpenAI 兼容） | 全平台 | 填了地址 + Key 才启用 | `/audio/speech`，音色与模型自定 |
+| 本机语音 | 各平台 | 装好语音包即可 | Android `TextToSpeech`、iOS `AVSpeechSynthesizer`、macOS `say` |
+
+「引擎策略」决定顺序（自动 / 在线优先 / 本地优先 / 仅本地 / 仅在线）。合成的音频按内容缓存
+（`{userData}/tts-cache`，默认上限 500 MB，LRU 裁剪），重复读同一页不再请求，Edge 的 MP3 与
+OpenAI 的 WAV 用不同的扩展名——播放器是按扩展名判格式的。
+
+Edge 的令牌方案未公开（`Sec-MS-GEC` v2，五位分钟取整 + CS64/SHA-256），实现与桌面版逐字一致，
+`EdgeTokenTest` 用桌面版算出的向量做交叉验证；协议实测脚本见 `EdgeTtsLiveTest`
+（`EDGE_TTS_LIVE=1 ./gradlew :tts:jvmTest --tests '*EdgeTtsLiveTest*'`）。
+
 ## 本地 WebDAV 验证
 
 `tools/dav-server.py` 是一个只用于本地验证的小型 WebDAV 服务（PROPFIND/GET/PUT/DELETE/MKCOL/MOVE）：

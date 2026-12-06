@@ -409,6 +409,16 @@ fun main(args: Array<String>) {
                 ttsEngineFactory = { CommandLineTtsEngine() },
                 ttsExtraEngines = {
                     listOf(
+                        // 微软的免费朗读端点，排在付费/本机之前：中文自然，失败会自动退回。
+                        com.agentreader.mobile.tts.createEdgeTtsEngine(
+                            config = {
+                                com.agentreader.mobile.tts.EdgeTtsConfig(
+                                    voice = com.agentreader.mobile.ui.ReadAloudPreference.edgeVoice(settingsFile),
+                                    enabled = com.agentreader.mobile.ui.ReadAloudPreference.edgeEnabled(settingsFile),
+                                )
+                            },
+                            cacheDirectory = dataDir.resolve("tts-cache").toString(),
+                        ),
                         com.agentreader.mobile.tts.createOpenAiTtsEngine(
                             config = {
                                 com.agentreader.mobile.tts.OpenAiTtsConfig(
@@ -586,6 +596,8 @@ private fun renderToPng(
                 commands = commands,
                 onPickFile = {},
                 appearanceSettings = settings,
+                // 朗读设置页也要有 settings.json，否则截图里只会看到「没有朗读设置」。
+                ttsSettings = settings,
                 devicePolicy = policy,
                 initialTab = tab,
                 initialSettingsPage = settingsPage,

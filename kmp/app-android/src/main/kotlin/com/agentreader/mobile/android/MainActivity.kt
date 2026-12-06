@@ -96,6 +96,12 @@ class MainActivity : ComponentActivity() {
                     voice = com.agentreader.mobile.ui.ReadAloudPreference.voice(settingsFile),
                 )
             }
+            readAloud.applyEdgeConfig {
+                com.agentreader.mobile.tts.EdgeTtsConfig(
+                    voice = com.agentreader.mobile.ui.ReadAloudPreference.edgeVoice(settingsFile),
+                    enabled = com.agentreader.mobile.ui.ReadAloudPreference.edgeEnabled(settingsFile),
+                )
+            }
             val context = LocalContext.current
             val launcher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument(),

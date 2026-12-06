@@ -23,16 +23,22 @@ class AudioCache(
 ) {
     private val root: Path = directory.toPath()
 
-    /** Where the file for this key lives; the caller writes to it. */
-    fun pathFor(key: String): Path = root / key.take(2) / "$key.wav"
+    /**
+     * Where the file for this key lives; the caller writes to it.
+     *
+     * The extension follows the audio format because players sniff by it: an MP3 saved as `.wav`
+     * is exactly the kind of file that plays on one platform and is silent on the next.
+     */
+    fun pathFor(key: String, extension: String = "wav"): Path =
+        root / key.take(2) / "$key.$extension"
 
-    fun get(key: String): ByteArray? = runCatching {
-        val path = pathFor(key)
+    fun get(key: String, extension: String = "wav"): ByteArray? = runCatching {
+        val path = pathFor(key, extension)
         if (!fs.exists(path)) null else fs.read(path) { readByteArray() }
     }.getOrNull()
 
-    fun put(key: String, bytes: ByteArray): Boolean {
-        val path = pathFor(key)
+    fun put(key: String, bytes: ByteArray, extension: String = "wav"): Boolean {
+        val path = pathFor(key, extension)
         val written = runCatching {
             fs.createDirectories(path.parent!!)
             fs.write(path) { write(bytes) }
