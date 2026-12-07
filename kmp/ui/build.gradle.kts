@@ -8,6 +8,32 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+/**
+ * 「关于」页与设置里显示的版本号。
+ *
+ * 生成的，不是手写的：`gradle.properties` 的 `agentreader.version` 是唯一来源，Android 的
+ * versionName、iOS 的 Info.plist、桌面包的短版本号都读同一处，避免三端各写一个数。
+ */
+val productVersion: String = providers.gradleProperty("agentreader.version").getOrElse("0.0.0")
+
+val generateAppVersion = tasks.register("generateAppVersion") {
+    val outputDir = layout.buildDirectory.dir("generated/appVersion")
+    inputs.property("version", productVersion)
+    outputs.dir(outputDir)
+    doLast {
+        val packageDir = outputDir.get().dir("com/agentreader/mobile/ui").asFile
+        packageDir.mkdirs()
+        packageDir.resolve("AppVersion.kt").writeText(
+            """
+            |package com.agentreader.mobile.ui
+            |
+            |/** Generated from `agentreader.version` in gradle.properties — do not edit. */
+            |const val APP_VERSION: String = "$productVersion"
+            |""".trimMargin(),
+        )
+    }
+}
+
 kotlin {
     android {
         namespace = "com.agentreader.mobile.ui"
@@ -30,6 +56,9 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generateAppVersion.map { layout.buildDirectory.dir("generated/appVersion") })
+        }
         commonMain.dependencies {
             // The composables take engine types (LoadedDocument / DocumentEngine) in their API.
             api(project(":engine"))

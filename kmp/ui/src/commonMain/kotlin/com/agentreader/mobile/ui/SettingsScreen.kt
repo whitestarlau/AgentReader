@@ -214,7 +214,7 @@ fun SettingsScreen(
             ArSettingRow(
                 icon = ArIcon.Info,
                 title = "关于 AgentReader",
-                subtitle = "版本 1.0.0",
+                subtitle = "版本 $APP_VERSION",
                 onClick = { page = SettingsPage.About },
             )
         }
@@ -1141,9 +1141,9 @@ private fun AboutSettings() {
         ) {
             ArIconGlyph(ArIcon.Book, Modifier.size(32.dp), MaterialTheme.colorScheme.onPrimary)
         }
-        Text("AgentReader 1.0.0", style = MaterialTheme.typography.headlineSmall)
+        Text("AgentReader $APP_VERSION", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Kotlin Multiplatform 版，与 Electron 桌面版 0.4 共用同一份 library、settings 与同步文件。",
+            "Kotlin Multiplatform 版，与 Electron 桌面版共用同一份 library、settings 与同步文件。",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(

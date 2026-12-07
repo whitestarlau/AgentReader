@@ -143,6 +143,19 @@ export KONAN_DATA_DIR="$PWD/.konan"
 `.github/workflows/kmp.yml`：JVM 单测 + 桌面宿主编译、Android debug APK、macOS 上的
 iOS framework + Swift typecheck。本地等价命令见上面的「构建」。
 
+## 版本号
+
+唯一来源是 `gradle.properties` 的 `agentreader.version`（当前 `0.5.0`），三端都读它：
+
+| 用到的地方 | 怎么拿到 |
+| --- | --- |
+| 设置 → 关于 / 设置首页 | `:ui` 生成 `AppVersion.kt`（`APP_VERSION`），不是手写 |
+| Android | `versionName = agentreader.version`；`versionCode` 由版本号推导（0.5.0 → 500） |
+| macOS 包 | jpackage 拒绝第一位为 0 的 app-version，因此 bundle 先打成 1.0.0（`CFBundleVersion`），打包后回写 `CFBundleShortVersionString = 0.5.0` |
+| iOS | `iosApp/Info.plist` 的 `CFBundleShortVersionString` |
+
+升版本：改 `gradle.properties` 一处 + iOS 的 Info.plist，`AppVersionTest` 会盯着「关于」页别掉队。
+
 ## 约定
 
 - 书库格式与桌面版一致（`library/{docId}/doc.json`、`annotations.json`、`chats/*.jsonl` 等），不转换。

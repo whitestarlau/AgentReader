@@ -41,9 +41,11 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AgentReader"
-            // macOS bundle versions must start at 1 (jpackage refuses "0.x"), so the packaged
-            // desktop build carries its own 1.x number while the product line stays 0.4.0 — the
-            // About panel says both. Bump this when the first real release ships.
+            // jpackage on macOS refuses an app-version whose first number is 0 ("app-version 中的
+            // 第一个数字不能为零或负数"), so the bundle is generated as 1.0.0 and the user-visible
+            // CFBundleShortVersionString is rewritten to the product version afterwards — see the
+            // `createDistributable` hook at the bottom of this file. The About panel reads the same
+            // number from the generated APP_VERSION constant.
             packageVersion = "1.0.0"
             description = "AgentReader — AI 辅助的 PDF/EPUB 阅读器"
             vendor = "AgentReader"
@@ -67,6 +69,35 @@ compose.desktop {
 }
 
 /**
+ * Stamps the product version into the packaged bundle.
+ *
+ * jpackage will not *generate* an app-version starting with 0 on macOS, but macOS itself is happy
+ * with `CFBundleShortVersionString = 0.5.0` — so the bundle is generated as 1.0.0 (the build
+ * number stays there) and the version users see in Finder / "关于本机" is corrected here.
+ */
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    val version = providers.gradleProperty("agentreader.version").getOrElse("0.0.0")
+    doLast {
+        if (!System.getProperty("os.name").orEmpty().startsWith("Mac")) return@doLast
+        val plist = layout.buildDirectory
+            .file("compose/binaries/main/app/AgentReader.app/Contents/Info.plist")
+            .get().asFile
+        if (!plist.isFile) return@doLast
+        // Gradle 9 dropped Project.exec; a plain ProcessBuilder is enough for one PlistBuddy call.
+        val process = ProcessBuilder(
+            "/usr/libexec/PlistBuddy",
+            "-c",
+            "Set :CFBundleShortVersionString $version",
+            plist.absolutePath,
+        ).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        if (process.waitFor() != 0) {
+            logger.warn("没能把 CFBundleShortVersionString 改成 $version：$output")
+        }
+    }
+}
+
+/**
  * A distributable zip of the macOS `.app`.
  *
  * `packageDmg` needs `hdiutil`, which macOS refuses outside a normal login session (and which a
@@ -81,7 +112,8 @@ tasks.register<Exec>("zipApp") {
     val appDir = layout.buildDirectory.dir("compose/binaries/main/app/AgentReader.app")
     val zipDir = layout.buildDirectory.dir("compose/binaries/main/zip")
     val arch = System.getProperty("os.arch").let { if (it == "aarch64") "arm64" else it }
-    val projectVersion = "1.0.0"
+    // The zip is named after the product version, not the bundle's jpackage-only 1.x number.
+    val projectVersion = providers.gradleProperty("agentreader.version").getOrElse("0.0.0")
 
     doFirst {
         val out = zipDir.get().asFile
