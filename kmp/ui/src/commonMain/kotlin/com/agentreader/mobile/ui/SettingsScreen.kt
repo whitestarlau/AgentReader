@@ -1132,31 +1132,106 @@ private fun DirectoryPill(text: String, ok: Boolean) {
 @Composable
 private fun AboutSettings() {
     SettingsForm {
-        Box(
-            Modifier
-                .size(64.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.primary),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ArIconGlyph(ArIcon.Book, Modifier.size(32.dp), MaterialTheme.colorScheme.onPrimary)
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                ArIconGlyph(ArIcon.Book, Modifier.size(32.dp), MaterialTheme.colorScheme.onPrimary)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("AgentReader", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "版本 $APP_VERSION",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LocalArColors.current.textMuted,
+                )
+            }
         }
-        Text("AgentReader $APP_VERSION", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Kotlin Multiplatform 版，与 Electron 桌面版共用同一份 library、settings 与同步文件。",
+            "一个安静的 PDF / EPUB 阅读器：把书读完，顺手记下想法，需要时还能问一问。",
             style = MaterialTheme.typography.bodyMedium,
         )
-        Text(
-            "PDF/EPUB 阅读、全文搜索、矩形与文字标注、朗读、AI 对话、WebDAV 同步。",
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalArColors.current.textMuted,
-        )
+
+        SettingsGroup("能做什么") {
+            AboutFeature(
+                ArIcon.Book,
+                "书架与阅读",
+                "导入 PDF 和 EPUB，单页、双页、连续滚动随时切换；字号、字体、白纸 / 护眼 / 夜间三种底色，调一次就记住。",
+            )
+            SettingsRowDivider()
+            AboutFeature(
+                ArIcon.Notes,
+                "标注",
+                "选中一段文字或框出一块，做上自己的记号；翻到哪一页都能看到标过的地方。",
+            )
+            SettingsRowDivider()
+            AboutFeature(
+                ArIcon.Search,
+                "搜索",
+                "在整本书里找词句，点结果直接跳到那一段。",
+            )
+            SettingsRowDivider()
+            AboutFeature(
+                ArIcon.Headphones,
+                "朗读",
+                "让它读给你听，通勤、做家务时接着读；没网也能用，网络顺畅时声音更自然。",
+            )
+            SettingsRowDivider()
+            AboutFeature(
+                ArIcon.Sparkle,
+                "边读边问",
+                "对着一句话、一段话发问，回答会引用书里的原文和你自己的标注。",
+            )
+            SettingsRowDivider()
+            AboutFeature(
+                ArIcon.Cloud,
+                "多设备同步",
+                "手机、平板、电脑共用一套书架，读到哪里、标了什么都会对上。",
+            )
+        }
+
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Text(
-            "Designed for reading, not for collecting.",
+            "为读下去而做，不为收藏。",
             style = MaterialTheme.typography.bodySmall,
             color = LocalArColors.current.textMuted,
         )
+    }
+}
+
+/** One line on the 关于 page: what it does, in plain words, one icon per feature. */
+@Composable
+private fun AboutFeature(icon: ArIcon, title: String, body: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .size(26.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            ArIconGlyph(icon, Modifier.size(15.dp), LocalArColors.current.textMuted, 2.1f)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalArColors.current.textMuted,
+            )
+        }
     }
 }
 
