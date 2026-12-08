@@ -1,6 +1,8 @@
 package com.agentreader.mobile.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -14,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +58,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +81,7 @@ import io.github.yuroyami.kitepdf.compose.KiteSelectionMenuItem
 import io.github.yuroyami.kitepdf.compose.KiteZoomSpec
 import io.github.yuroyami.kitepdf.compose.rememberKiteDocViewState
 import io.github.yuroyami.kitepdf.core.KiteBookmark
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -598,9 +606,47 @@ fun ReaderScreen(
     if (width == ArWidth.Phone) {
         stage(false)
         if (panel != ReaderPanel.None) {
+            // Only the title bar drags the panel. Material3 puts its drag on the whole sheet, so a
+            // transcript that fits on screen — or one scrolled to its first message — would move
+            // or dismiss the panel instead of scrolling. Sheet gestures are off and the header
+            // carries the drag, which keeps the messages area a plain scrollable.
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val sheetScope = rememberCoroutineScope()
+            var sheetHeight by remember { mutableStateOf(0f) }
+            var sheetOffset by remember(panel) { mutableStateOf(0f) }
+            var settleJob by remember { mutableStateOf<Job?>(null) }
+            val dismissThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+            val headerDrag = Modifier.draggable(
+                state = rememberDraggableState { delta ->
+                    sheetOffset = (sheetOffset + delta).coerceIn(0f, sheetHeight)
+                },
+                orientation = Orientation.Vertical,
+                onDragStarted = { settleJob?.cancel() },
+                onDragStopped = { velocity ->
+                    settleJob = sheetScope.launch {
+                        val from = sheetOffset
+                        if (from > dismissThreshold || velocity > 1200f) {
+                            animate(
+                                initialValue = from,
+                                targetValue = sheetHeight.coerceAtLeast(from),
+                                animationSpec = tween(durationMillis = 120),
+                            ) { value, _ -> sheetOffset = value }
+                            panel = ReaderPanel.None
+                        } else {
+                            animate(from, 0f, animationSpec = tween(durationMillis = 160)) { value, _ ->
+                                sheetOffset = value
+                            }
+                        }
+                    }
+                },
+            )
             ModalBottomSheet(
                 onDismissRequest = { panel = ReaderPanel.None },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                modifier = Modifier
+                    .graphicsLayer { translationY = sheetOffset }
+                    .onSizeChanged { sheetHeight = it.height.toFloat() },
+                sheetState = sheetState,
+                sheetGesturesEnabled = false,
                 containerColor = MaterialTheme.colorScheme.surface,
                 dragHandle = null,
             ) {
@@ -609,6 +655,7 @@ fun ReaderScreen(
                     isPhone = true,
                     onSelect = { panel = it },
                     onClose = { panel = ReaderPanel.None },
+                    modifier = headerDrag,
                 )
                 Box(
                     Modifier
@@ -1176,8 +1223,10 @@ private fun ReaderPanelHeader(
     isPhone: Boolean,
     onSelect: (ReaderPanel) -> Unit,
     onClose: () -> Unit,
+    /** Phone only: the drag that slides the panel down, carried by this title bar. */
+    modifier: Modifier = Modifier,
 ) {
-    Column {
+    Column(modifier) {
         if (isPhone) {
             Box(
                 Modifier
