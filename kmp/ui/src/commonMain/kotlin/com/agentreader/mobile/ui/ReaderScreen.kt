@@ -230,16 +230,8 @@ fun ReaderScreen(
 
     // Read-aloud: one engine, sentence-by-sentence, following the page as it advances.
     val ttsController = remember(doc.meta.id, externalController) {
-        externalController?.also { controller ->
-            controller.textProvider = { doc.text(view.currentLocation) }
-            controller.onRequestNextPage = {
-                val before = view.currentPage
-                stepPages(view, 1)
-                delay(700)
-                view.currentPage != before
-            }
-            ttsSettings?.let { controller.rate = ReadAloudPreference.rate(it) }
-        } ?: (ttsEngineFactory?.invoke()?.let { listOf(it) + (ttsExtraEngines?.invoke() ?: emptyList()) })?.let { engines ->
+        val controller = externalController ?: (ttsEngineFactory?.invoke()
+            ?.let { listOf(it) + (ttsExtraEngines?.invoke() ?: emptyList()) })?.let { engines ->
             com.agentreader.mobile.tts.ReadAloudController(
                 scope = scope,
                 chain = com.agentreader.mobile.tts.TtsChain(
@@ -256,6 +248,20 @@ fun ReaderScreen(
                     view.currentPage != before
                 },
             )
+        }
+        controller?.also {
+            it.textProvider = { doc.text(view.currentLocation) }
+            it.onRequestNextPage = {
+                val before = view.currentPage
+                stepPages(view, 1)
+                delay(700)
+                view.currentPage != before
+            }
+            // The page text carries its printed page number and running head; the voice should not.
+            it.skipSegment = { segment ->
+                doc.isPageFurniture(view.currentLocation, segment.start, segment.end)
+            }
+            ttsSettings?.let { settings -> it.rate = ReadAloudPreference.rate(settings) }
         }
     }
     DisposableEffect(ttsController) {

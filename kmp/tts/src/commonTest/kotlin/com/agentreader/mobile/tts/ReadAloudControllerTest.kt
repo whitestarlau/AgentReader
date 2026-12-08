@@ -169,6 +169,70 @@ class ReadAloudControllerTest {
     }
 
     @Test
+    fun aSentenceThePageWrappedIsSpokenWhole() = runTest {
+        // The page text from KitePDF wraps at the margin: one "\n" per laid-out line. The voice
+        // must hear the sentence, not the lines.
+        val page = "第一句在页面上被折\n断了。第二句。"
+        val engine = RecordingEngine(speakMillis = 200)
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { page },
+        )
+
+        controller.start()
+        kotlinx.coroutines.delay(50)
+
+        // While the first sentence is still being spoken, both what it says and what the bar
+        // shows are the whole sentence, not the first laid-out line.
+        assertEquals(listOf("第一句在页面上被折断了。"), engine.spoken)
+        assertEquals("第一句在页面上被折断了。", controller.status.text)
+        assertEquals(2, controller.status.total)
+        controller.close()
+    }
+
+    @Test
+    fun pageFurnitureIsNotSpoken() = runTest {
+        val page = "正文第一句。\n\n807"
+        val (controller, engine) = controller(page)
+        controller.skipSegment = { it.text == "807" }
+
+        controller.start()
+        kotlinx.coroutines.delay(200)
+
+        assertEquals(listOf("正文第一句。"), engine.spoken)
+        assertEquals(1, controller.status.total)
+        controller.close()
+    }
+
+    @Test
+    fun aPageWithNothingToSayIsTurnedOver() = runTest {
+        val pages = listOf("第一页。", "   \n\n  ", "第三页。")
+        var page = 0
+        val engine = RecordingEngine()
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { pages[page] },
+            onRequestNextPage = {
+                if (page + 1 >= pages.size) {
+                    false
+                } else {
+                    page += 1
+                    true
+                }
+            },
+        )
+
+        controller.start()
+        kotlinx.coroutines.delay(300)
+
+        assertEquals(listOf("第一页。", "第三页。"), engine.spoken)
+        assertEquals(2, page)
+        controller.close()
+    }
+
+    @Test
     fun emptyPageReportsInsteadOfHanging() = runTest {
         val (controller, engine) = controller("   \n\n  ")
 

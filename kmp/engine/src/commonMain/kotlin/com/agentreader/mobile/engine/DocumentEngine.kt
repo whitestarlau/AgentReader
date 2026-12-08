@@ -11,10 +11,20 @@ import io.github.yuroyami.kitepdf.core.KiteLocation
 import io.github.yuroyami.kitepdf.core.KiteOutlineItem
 import io.github.yuroyami.kitepdf.core.KiteRectangle
 import io.github.yuroyami.kitepdf.core.KiteSearchHit
+import io.github.yuroyami.kitepdf.core.KiteStructuredText
 import io.github.yuroyami.kitepdf.document.KiteDoc
 import io.github.yuroyami.kitepdf.document.KiteDocFormat
 import io.github.yuroyami.kitepdf.epub.EpubDocument
 import io.github.yuroyami.kitepdf.text.search
+
+/** A page number as it is printed in a margin: "807", "xiv", "第 12 页", "- 7 -". */
+private val PAGE_NUMBER = Regex(
+    """^(?:\d{1,4}|[ivxlcdm]{1,7}|第\s*\d{1,5}\s*页|[—–-]\s*\d{1,4}\s*[—–-])$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** How much of the page's top and bottom counts as a margin, as a fraction of its height. */
+private const val PAGE_MARGIN = 0.10
 
 /** A document that could not be opened: missing file, wrong password, or a parse error. */
 class DocumentOpenException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -78,14 +88,86 @@ class LoadedDocument internal constructor(
      *
      * The offsets come from the same string [text] returns, so the sentence being spoken can be
      * painted exactly where it sits on the page — no search, no fuzzy matching.
+     *
+     * KitePDF's `quadsFor` takes its own flattened char index, which counts only the characters:
+     * the `\n` between two lines and the `\n\n` between two blocks are not in it. So the plain
+     * offsets have to be translated first; asking with them straight would paint a range that
+     * drifts one character left for every line above it.
      */
     fun quadsForText(location: KiteLocation, start: Int, end: Int): List<Quad> {
         if (start < 0 || end <= start) return emptyList()
         val structured = runCatching { kite.page(location).textContent() }.getOrNull() ?: return emptyList()
-        val clampedEnd = min(end, structured.charCount)
-        if (clampedEnd <= start) return emptyList()
-        val rects = runCatching { structured.quadsFor(start, clampedEnd) }.getOrNull() ?: return emptyList()
+        if (start >= structured.plainText.length || structured.charCount == 0) return emptyList()
+        val clampedEnd = min(end, structured.plainText.length)
+        val from = flatIndexOf(structured, start) ?: return emptyList()
+        val to = flatIndexOf(structured, clampedEnd - 1) ?: (structured.charCount - 1)
+        if (to < from) return emptyList()
+        val rects = runCatching { structured.quadsFor(from, to) }.getOrNull() ?: return emptyList()
         return rects.map(Geometry::toQuad)
+    }
+
+    /**
+     * True when `[start, end)` of the page text is page furniture rather than prose: a lone page
+     * number or running head that sits in the page margin (the top or bottom tenth of the page).
+     *
+     * KitePDF's page text keeps those lines — they are printed on the page, which is right for
+     * search and copy — but reading them aloud means the voice announces "807" after every page.
+     * Only a whole block that is nothing but a number counts, so a number that merely ends a
+     * paragraph in the margin is left alone.
+     */
+    fun isPageFurniture(location: KiteLocation, start: Int, end: Int): Boolean {
+        if (start < 0 || end <= start) return false
+        val page = runCatching { kite.page(location) }.getOrNull() ?: return false
+        val structured = runCatching { page.textContent() }.getOrNull() ?: return false
+        val text = structured.plainText
+        if (end > text.length) return false
+        if (!PAGE_NUMBER.matches(text.substring(start, end).trim())) return false
+        val yRange = blockRange(structured, start, end) ?: return false
+        val height = page.displayHeight
+        if (height <= 0.0) return false
+        // Display space grows downwards and KiteRectangle keeps the y-min in `bottom`.
+        return yRange.second < height * PAGE_MARGIN || yRange.first > height * (1.0 - PAGE_MARGIN)
+    }
+
+    /**
+     * Index of the character at plain-text [offset] in KitePDF's flattened char space, where the
+     * line and block separators `plainText` inserts do not exist. An offset that lands on a
+     * separator maps to the next character; past the end returns null.
+     */
+    private fun flatIndexOf(structured: KiteStructuredText, offset: Int): Int? {
+        if (offset < 0) return null
+        var plain = 0
+        var flat = 0
+        for ((blockIndex, block) in structured.blocks.withIndex()) {
+            if (blockIndex > 0) plain += 2 // the "\n\n" between blocks
+            for ((lineIndex, line) in block.lines.withIndex()) {
+                if (lineIndex > 0) plain += 1 // the "\n" between lines
+                val length = line.text.length
+                if (offset < plain + length) {
+                    return flat + (offset - plain).coerceIn(0, maxOf(0, length - 1))
+                }
+                plain += length
+                flat += length
+            }
+        }
+        return null
+    }
+
+    /** Display-space y range (y-min, y-max) of the block that is exactly `[start, end)`, if any. */
+    private fun blockRange(structured: KiteStructuredText, start: Int, end: Int): Pair<Double, Double>? {
+        var plain = 0
+        for ((blockIndex, block) in structured.blocks.withIndex()) {
+            if (blockIndex > 0) plain += 2
+            val blockEnd = plain + block.lines.sumOf { it.text.length } + maxOf(0, block.lines.size - 1)
+            if (start >= plain && end <= blockEnd) {
+                if (start != plain || end != blockEnd) return null
+                val yMin = block.lines.minOfOrNull { it.bounds.bottom } ?: return null
+                val yMax = block.lines.maxOfOrNull { it.bounds.top } ?: return null
+                return yMin to yMax
+            }
+            plain = blockEnd
+        }
+        return null
     }
 
     /**

@@ -89,7 +89,75 @@ class SegmentTest {
 
         assertOffsetsExact(long, segments)
         assertEquals(long, segments.joinToString("") { it.text })
-        assertTrue(segments.none { it.text.startsWith("\uDC00") || it.text.startsWith("\uD800") })
+        // A broken pair shows up as a piece that starts on a low half or ends on a high half.
+        assertTrue(
+            segments.none { it.text.first().isLowSurrogate() || it.text.last().isHighSurrogate() },
+            segments.map { it.text.length }.toString(),
+        )
+    }
+
+    @Test
+    fun aWrappedPageLineDoesNotEndTheSentence() {
+        // A laid-out page puts one "\n" wherever the renderer wrapped a line, roughly every 25
+        // characters on a phone. Only a blank line is a paragraph break.
+        val input = "甲甲甲甲甲甲甲甲甲甲，\n乙乙乙乙乙乙乙乙乙乙。\n\n丙丙丙丙丙丙丙丙丙丙。"
+        val segments = splitSentences(input)
+
+        assertEquals(2, segments.size, segments.map { it.text }.toString())
+        assertEquals("甲甲甲甲甲甲甲甲甲甲，\n乙乙乙乙乙乙乙乙乙乙。", segments[0].text)
+        assertEquals("丙丙丙丙丙丙丙丙丙丙。", segments[1].text)
+        assertOffsetsExact(input, segments)
+    }
+
+    @Test
+    fun speechFoldsTheWrapOutOfWhatIsSpoken() {
+        val input = "甲甲甲甲甲甲甲甲甲甲，\n乙乙乙乙乙乙乙乙乙乙。"
+        val segment = splitSentences(input).single()
+
+        // The slice has to stay exact for the highlight; the voice gets it without the wrap.
+        assertEquals(input, segment.text)
+        assertEquals("甲甲甲甲甲甲甲甲甲甲，乙乙乙乙乙乙乙乙乙乙。", segment.speech)
+    }
+
+    @Test
+    fun speechJoinsWrappedLatinLinesWithASingleSpace() {
+        val input = "The quick brown\nfox jumps over\nthe lazy dog."
+        val segment = splitSentences(input).single()
+
+        assertEquals("The quick brown fox jumps over the lazy dog.", segment.speech)
+    }
+
+    @Test
+    fun speechRejoinsAWordHyphenatedAcrossALineBreak() {
+        val segment = splitSentences("Reading a long compres-\nsion test.").single()
+
+        assertEquals("Reading a long compression test.", segment.speech)
+    }
+
+    @Test
+    fun aRealPageBreaksAtSentencesNotAtLines() {
+        // The first page of a real EPUB laid out on a phone (see 资治通鉴): every line ends
+        // mid-sentence, and every paragraph but the last ends with a blank line.
+        val page = "臣光曰：臣闻天子之职莫大于礼，礼莫大于分，分莫大于\n" +
+            "名。何谓礼？纪纲是也；何谓分？君臣是也；何谓名？\n" +
+            "公、侯、卿、大夫是也。\n\n" +
+            "文王序《易》，以乾坤为首。"
+        val segments = splitSentences(page)
+
+        assertEquals(
+            listOf(
+                "臣光曰：臣闻天子之职莫大于礼，礼莫大于分，分莫大于名。",
+                "何谓礼？",
+                "纪纲是也；",
+                "何谓分？",
+                "君臣是也；",
+                "何谓名？",
+                "公、侯、卿、大夫是也。",
+                "文王序《易》，以乾坤为首。",
+            ),
+            segments.map { it.speech },
+        )
+        assertOffsetsExact(page, segments)
     }
 
     @Test

@@ -34,6 +34,18 @@ class DocumentEngineTest {
         }
         .build(compress = true)
 
+
+    /** A page the way most books arrive: one paragraph wrapped over three lines, a second one, a page number. */
+    private val wrappedPdf: ByteArray = PdfBuilder()
+        .page(width = 595.0, height = 842.0) {
+            text(StandardFont.Helvetica, 12.0, 72.0, 700.0, "The first line of the paragraph is here.")
+            text(StandardFont.Helvetica, 12.0, 72.0, 686.0, "And the second line continues the paragraph.")
+            text(StandardFont.Helvetica, 12.0, 72.0, 672.0, "The third line ends it.")
+            text(StandardFont.Helvetica, 12.0, 72.0, 640.0, "A new paragraph starts here.")
+            text(StandardFont.Helvetica, 9.0, 290.0, 30.0, "7")
+        }
+        .build(compress = true)
+
     @AfterTest
     fun cleanup() {
         fs.deleteRecursively(root, mustExist = false)
@@ -183,6 +195,46 @@ class DocumentEngineTest {
             val hit = doc.search("needle").first()
             assertEquals(2, hit.page)
             assertTrue(quads.isNotEmpty())
+        }
+    }
+
+
+    @Test
+    fun quadsForTextFindsTheLineTheSentenceIsActuallyOn() {
+        val meta = engine.import("wrapped.pdf", wrappedPdf, now = 1L)
+        engine.open(meta.id).use { doc ->
+            val location = KiteLocation(0, 0)
+            val pageText = doc.text(location)
+            assertTrue(pageText.contains("\n"), "the fixture has to wrap: $pageText")
+
+            // A word on the second line: its rect must be on that line, not one line up.
+            val start = pageText.indexOf("continues")
+            val second = doc.kite.page(location).textContent()!!.blocks.first().lines[1]
+            val quads = doc.quadsForText(location, start, start + "continues".length)
+
+            assertEquals(1, quads.size)
+            val quad = quads.first()
+            assertEquals(second.bounds.bottom, quad.y, 0.01, "highlight starts on the wrong line")
+            assertEquals(second.bounds.top - second.bounds.bottom, quad.h, 0.01)
+            assertTrue(quad.x > second.bounds.left, "it must not start at the line's beginning")
+        }
+    }
+
+    @Test
+    fun thePrintedPageNumberIsPageFurniture() {
+        val meta = engine.import("wrapped.pdf", wrappedPdf, now = 1L)
+        engine.open(meta.id).use { doc ->
+            val location = KiteLocation(0, 0)
+            val pageText = doc.text(location)
+            val number = pageText.lastIndexOf("7")
+            assertTrue(number > 0)
+            assertTrue(doc.isPageFurniture(location, number, number + 1), "the margin number is furniture")
+
+            // Body text is not, and neither is the page number's own line when a word follows it.
+            val body = pageText.indexOf("The third line")
+            assertTrue(!doc.isPageFurniture(location, body, body + "The third line".length))
+            val paragraph = pageText.indexOf("A new paragraph")
+            assertTrue(!doc.isPageFurniture(location, paragraph, paragraph + "A new paragraph".length))
         }
     }
 

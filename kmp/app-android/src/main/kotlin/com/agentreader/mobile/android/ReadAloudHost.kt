@@ -66,6 +66,7 @@ class ReadAloudHost(context: Context) {
         readerAttached = false
         controller.textProvider = { "" }
         controller.onRequestNextPage = null
+        controller.skipSegment = null
         if (controller.status.state != ReadAloudState.Idle) controller.stop()
     }
 

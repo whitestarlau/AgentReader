@@ -12,6 +12,9 @@ import kotlinx.coroutines.sync.withLock
 /** Where the read-aloud session currently is. */
 enum class ReadAloudState { Idle, Speaking, Paused }
 
+/** How many pages read-aloud may turn over looking for something to say before it gives up. */
+private const val MAX_SILENT_PAGE_TURNS = 5
+
 /** What the reader shows: the sentence being spoken plus one-line status. */
 data class ReadAloudStatus(
     val state: ReadAloudState = ReadAloudState.Idle,
@@ -58,6 +61,14 @@ class ReadAloudController(
     /** Called on every status change; the notification and the MediaSession listen here. */
     var onStatusChanged: ((ReadAloudStatus) -> Unit)? = null
 
+    /**
+     * Tells the controller which segments are page furniture rather than prose — the page number
+     * or running head the page text carries in its margin. Only the document knows where a line
+     * sits, so the reader supplies this; such a segment is never spoken, and the reader never has
+     * to listen to "807" at the end of every page.
+     */
+    var skipSegment: ((Segment) -> Boolean)? = null
+
     /** Engine policy changes take effect on the next sentence, without restarting playback. */
     fun updateEngineMode(mode: TtsEngineMode) {
         chain.mode = mode
@@ -89,6 +100,16 @@ class ReadAloudController(
     private fun segmentEnd(segment: Segment): Int = if (oneOff) -1 else segment.end
 
     /**
+     * Sentences of the page at the cursor. [skipSegment] drops the page number and running head
+     * the page text carries in its margin: they are on the page, but not read aloud.
+     */
+    private fun loadSegments(): List<Segment> {
+        val parts = splitSentences(textProvider())
+        val skip = skipSegment ?: return parts
+        return parts.filterNot(skip)
+    }
+
+    /**
      * Speaks exactly [text] once, for the selection toolbar's 朗读. It does not touch the page
      * cursor and does not turn pages when the passage ends.
      */
@@ -106,7 +127,7 @@ class ReadAloudController(
         update(
             ReadAloudStatus(
                 state = ReadAloudState.Speaking,
-                text = parts.first().text,
+                text = parts.first().speech,
                 index = 0,
                 total = parts.size,
                 start = -1,
@@ -131,7 +152,7 @@ class ReadAloudController(
 
             ReadAloudState.Idle -> {
                 oneOff = false
-                segments = splitSentences(textProvider())
+                segments = loadSegments()
                 cursor = 0
                 if (segments.isEmpty()) {
                     update(ReadAloudStatus(error = "这一页没有可朗读的文字"))
@@ -139,7 +160,7 @@ class ReadAloudController(
                 }
                 update(ReadAloudStatus(
                     state = ReadAloudState.Speaking,
-                    text = segments.first().text,
+                    text = segments.first().speech,
                     index = 0,
                     total = segments.size,
                     start = segments.first().start,
@@ -196,7 +217,7 @@ class ReadAloudController(
         cursor = bounded
         val segment = segments[bounded]
         update(status.copy(
-            text = segment.text,
+            text = segment.speech,
             index = bounded,
             total = segments.size,
             start = segmentStart(segment),
@@ -220,13 +241,13 @@ class ReadAloudController(
                     val segment = segments.getOrNull(cursor) ?: break
 
                     update(status.copy(
-                        text = segment.text,
+                        text = segment.speech,
                         index = cursor,
                         total = segments.size,
                         start = segmentStart(segment),
                         end = segmentEnd(segment),
                     ))
-                    val outcome = chain.speak(SpeakRequest(segment.text, rate = rate))
+                    val outcome = chain.speak(SpeakRequest(segment.speech, rate = rate))
 
                     when (outcome) {
                         SpeakOutcome.Spoken -> cursor++
@@ -248,17 +269,20 @@ class ReadAloudController(
                     return@withLock
                 }
 
-                // Page finished: ask the reader to turn and continue, if it can.
+                // Page finished: ask the reader to turn and continue, if it can. A page that has
+                // nothing to say (a plate, a blank, a page that is only its number) is skipped the
+                // same way, so a book with a section of images does not stop the reading.
                 val advance = onRequestNextPage
                 if (advance != null && status.state == ReadAloudState.Speaking) {
-                    if (advance()) {
-                        segments = splitSentences(textProvider())
+                    var turns = 0
+                    while (turns++ < MAX_SILENT_PAGE_TURNS && advance()) {
+                        segments = loadSegments()
                         cursor = 0
                         if (segments.isNotEmpty()) {
                             update(status.copy(
                                 total = segments.size,
                                 index = 0,
-                                text = segments.first().text,
+                                text = segments.first().speech,
                                 start = segments.first().start,
                                 end = segments.first().end,
                             ))
