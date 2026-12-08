@@ -15,6 +15,9 @@ enum class ReadAloudState { Idle, Speaking, Paused }
 /** How many pages read-aloud may turn over looking for something to say before it gives up. */
 private const val MAX_SILENT_PAGE_TURNS = 5
 
+/** How many sentences are synthesized ahead while one is playing (the desktop player's look-ahead). */
+private const val PREFETCH_AHEAD = 2
+
 /** What the reader shows: the sentence being spoken plus one-line status. */
 data class ReadAloudStatus(
     val state: ReadAloudState = ReadAloudState.Idle,
@@ -82,6 +85,10 @@ class ReadAloudController(
     }
 
     private var job: Job? = null
+
+    /** The look-ahead synthesis for the next sentences; cancelled whenever the cursor moves. */
+    private var prefetchJob: Job? = null
+
     private val lock = Mutex()
 
     /** Segments of the current page, in reading order. */
@@ -175,6 +182,8 @@ class ReadAloudController(
         if (status.state != ReadAloudState.Speaking) return
         job?.cancel()
         job = null
+        prefetchJob?.cancel()
+        prefetchJob = null
         chain.stop()
         update(status.copy(state = ReadAloudState.Paused))
     }
@@ -182,6 +191,8 @@ class ReadAloudController(
     fun stop() {
         job?.cancel()
         job = null
+        prefetchJob?.cancel()
+        prefetchJob = null
         chain.stop()
         segments = emptyList()
         cursor = 0
@@ -213,6 +224,8 @@ class ReadAloudController(
         val wasSpeaking = status.state == ReadAloudState.Speaking
         job?.cancel()
         job = null
+        prefetchJob?.cancel()
+        prefetchJob = null
         chain.stop()
         cursor = bounded
         val segment = segments[bounded]
@@ -247,6 +260,9 @@ class ReadAloudController(
                         start = segmentStart(segment),
                         end = segmentEnd(segment),
                     ))
+                    // Start the next sentences synthesizing now: the voice should not sit in
+                    // silence at a sentence boundary while the endpoint answers.
+                    prefetchAhead(cursor + 1)
                     val outcome = chain.speak(SpeakRequest(segment.speech, rate = rate))
 
                     when (outcome) {
@@ -276,6 +292,7 @@ class ReadAloudController(
                 if (advance != null && status.state == ReadAloudState.Speaking) {
                     var turns = 0
                     while (turns++ < MAX_SILENT_PAGE_TURNS && advance()) {
+                        prefetchJob?.cancel()
                         segments = loadSegments()
                         cursor = 0
                         if (segments.isNotEmpty()) {
@@ -296,8 +313,30 @@ class ReadAloudController(
         }
     }
 
+    /**
+     * Synthesizes the next [PREFETCH_AHEAD] sentences while this one is still being spoken.
+     *
+     * Reading one sentence at a time costs a network round trip per sentence on the online
+     * engines, and paying it *after* the voice stops is what makes the reader pause a second or
+     * two between sentences. The desktop player does the same thing; this is its mobile twin.
+     * Best effort: engines that stream from the device have nothing to warm and ignore it.
+     */
+    private fun prefetchAhead(from: Int) {
+        prefetchJob?.cancel()
+        if (from >= segments.size) return
+        val page = segments
+        val speechRate = rate
+        prefetchJob = scope.launch {
+            for (index in from until minOf(from + PREFETCH_AHEAD, page.size)) {
+                if (status.state != ReadAloudState.Speaking) return@launch
+                chain.prepare(SpeakRequest(page[index].speech, rate = speechRate))
+            }
+        }
+    }
+
     fun close() {
         job?.cancel()
+        prefetchJob?.cancel()
         chain.close()
     }
 }

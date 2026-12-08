@@ -89,21 +89,17 @@ class EdgeTtsEngine(
             return SpeakOutcome.Failed(TtsError(TtsErrorCode.BadInput, "没有可朗读的文字"))
         }
 
-        val key = AudioCache.key(
-            engineId = id,
-            tag = "edge|$EDGE_SEC_MS_GEC_VERSION",
-            voiceId = settings.voice,
-            rate = request.rate,
-            pitch = request.pitch,
-            format = "mp3",
-            text = request.text,
-        )
+        val key = cacheKey(settings, request)
         val path = cache.pathFor(key, EDGE_CACHE_EXTENSION)
         if (cache.get(key, EDGE_CACHE_EXTENSION) == null) {
-            val audio = when (val result = synthesize(settings, request)) {
+            stopping = false
+            val audio = when (val result = synthesize(settings, request, cancelled = ::isStopping)) {
                 is Synthesis.Audio -> result.bytes
                 is Synthesis.Failed -> return SpeakOutcome.Failed(result.error)
             }
+            // The user pressed stop while the audio was still arriving: a half file must not be
+            // cached, and it must not start playing after the fact.
+            if (stopping) return SpeakOutcome.Stopped
             if (!cache.put(key, audio, EDGE_CACHE_EXTENSION)) {
                 return SpeakOutcome.Failed(TtsError(TtsErrorCode.Engine, "音频缓存写入失败"))
             }
@@ -115,6 +111,35 @@ class EdgeTtsEngine(
             if (played) SpeakOutcome.Spoken else SpeakOutcome.Stopped
         }
     }
+
+    /**
+     * Synthesizes the next sentence while this one plays, so the reader does not sit in silence
+     * waiting for the endpoint. [speak] then finds the file in the cache and starts at once.
+     */
+    override suspend fun prepare(request: SpeakRequest) {
+        val settings = config()
+        if (!settings.isConfigured || request.text.isBlank()) return
+        val key = cacheKey(settings, request)
+        if (cache.get(key, EDGE_CACHE_EXTENSION) != null) return
+        val audio = when (val result = synthesize(settings, request, cancelled = { false })) {
+            is Synthesis.Audio -> result.bytes
+            // Warming is silent: the sentence's own speak() reports a failure in the UI.
+            is Synthesis.Failed -> return
+        }
+        cache.put(key, audio, EDGE_CACHE_EXTENSION)
+    }
+
+    private fun isStopping(): Boolean = stopping
+
+    private fun cacheKey(settings: EdgeTtsConfig, request: SpeakRequest): String = AudioCache.key(
+        engineId = id,
+        tag = "edge|$EDGE_SEC_MS_GEC_VERSION",
+        voiceId = settings.voice,
+        rate = request.rate,
+        pitch = request.pitch,
+        format = "mp3",
+        text = request.text,
+    )
 
     override fun stop() {
         stopping = true
@@ -130,17 +155,21 @@ class EdgeTtsEngine(
         data class Failed(val error: TtsError) : Synthesis
     }
 
-    private suspend fun synthesize(settings: EdgeTtsConfig, request: SpeakRequest): Synthesis {
-        stopping = false
+    /** @param cancelled polled while the frames arrive, so a stop also stops the prefetch. */
+    private suspend fun synthesize(
+        settings: EdgeTtsConfig,
+        request: SpeakRequest,
+        cancelled: () -> Boolean,
+    ): Synthesis {
         return try {
-            val audio = runCatching { withTimeout(SYNTHESIS_TIMEOUT_MS) { requestOnce(settings, request) } }
+            val audio = runCatching { withTimeout(SYNTHESIS_TIMEOUT_MS) { requestOnce(settings, request, cancelled) } }
                 .getOrElse { failure ->
                     // A 403 usually means the local clock drifted out of the five-minute window.
                     // The voices endpoint's Date header is a cheap reference clock.
                     if (failure is CancellationException) throw failure
                     val retry = runCatching {
                         clockOffsetMs = serverTimeMs() - clock()
-                        withTimeout(SYNTHESIS_TIMEOUT_MS) { requestOnce(settings, request) }
+                        withTimeout(SYNTHESIS_TIMEOUT_MS) { requestOnce(settings, request, cancelled) }
                     }.getOrElse { second ->
                         return Synthesis.Failed(edgeError(second))
                     }
@@ -153,8 +182,8 @@ class EdgeTtsEngine(
             }
         } catch (timeout: TimeoutCancellationException) {
             Synthesis.Failed(TtsError(TtsErrorCode.Network, "Edge 朗读超时"))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+        } catch (aborted: CancellationException) {
+            throw aborted
         } catch (failure: Throwable) {
             Synthesis.Failed(edgeError(failure))
         }
@@ -163,7 +192,11 @@ class EdgeTtsEngine(
     private fun edgeError(failure: Throwable): TtsError =
         TtsError(TtsErrorCode.Network, "Edge 朗读失败：${failure.message ?: failure::class.simpleName ?: "未知错误"}")
 
-    private suspend fun requestOnce(settings: EdgeTtsConfig, request: SpeakRequest): ByteArray {
+    private suspend fun requestOnce(
+        settings: EdgeTtsConfig,
+        request: SpeakRequest,
+        cancelled: () -> Boolean,
+    ): ByteArray {
         val url = buildString {
             append(EDGE_WSS_URL)
             append("?TrustedClientToken=").append(EDGE_TRUSTED_TOKEN)
@@ -180,7 +213,7 @@ class EdgeTtsEngine(
             send(Frame.Text(speechConfigFrame(clock())))
             send(Frame.Text(ssmlFrame(settings.voice, request, clock())))
             for (frame in incoming) {
-                if (stopping) break
+                if (cancelled()) break
                 when (frame) {
                     is Frame.Text -> if (frame.readText().contains("Path:turn.end")) break
                     is Frame.Binary -> {

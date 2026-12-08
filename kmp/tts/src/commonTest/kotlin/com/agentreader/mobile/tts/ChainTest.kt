@@ -69,6 +69,11 @@ class ChainTest {
             private set
         var stops = 0
             private set
+        var prepared = 0
+            private set
+
+        /** A prefetch that blows up must not take the chain down with it. */
+        var prepareFails = false
 
         override val label: String get() = id
 
@@ -77,6 +82,11 @@ class ChainTest {
         override suspend fun speak(request: SpeakRequest): SpeakOutcome {
             speaks++
             return outcome
+        }
+
+        override suspend fun prepare(request: SpeakRequest) {
+            prepared++
+            if (prepareFails) error("prefetch failed")
         }
 
         override fun stop() {
@@ -137,6 +147,31 @@ class ChainTest {
         assertTrue(outcome is SpeakOutcome.Spoken)
         assertEquals(0, missing.speaks)
         assertEquals(1, working.speaks)
+    }
+
+    @Test
+    fun prepareWarmsOnlyTheEngineThatWouldSpeak() = runTest {
+        val edge = FakeEngine("edge", offline = false)
+        val system = FakeEngine("system", offline = true)
+        val chain = TtsChain(listOf(edge, system), TtsEngineMode.OnlineFirst)
+
+        chain.prepare(SpeakRequest("下一句。"))
+
+        assertEquals(1, edge.prepared)
+        assertEquals(0, system.prepared, "the fallback is not warmed while the first engine is fine")
+    }
+
+    @Test
+    fun aFailedPrefetchIsSilentAndDoesNotDemoteTheEngine() = runTest {
+        val edge = FakeEngine("edge", offline = false).apply { prepareFails = true }
+        val system = FakeEngine("system", offline = true)
+        val chain = TtsChain(listOf(edge, system), TtsEngineMode.OnlineFirst)
+
+        chain.prepare(SpeakRequest("下一句。")) // must not throw
+
+        assertEquals(1, edge.prepared)
+        assertEquals(listOf("edge", "system"), chain.chain(), "a prefetch failure is not a speak failure")
+        assertEquals(null, chain.lastGood)
     }
 
     @Test

@@ -58,6 +58,16 @@ interface TtsEngine {
     /** Speaks [request] and suspends until playback finishes, fails, or is stopped. */
     suspend fun speak(request: SpeakRequest): SpeakOutcome
 
+    /**
+     * Synthesizes [request] into this engine's cache without playing it, so the sentence after the
+     * one being spoken starts the moment the voice stops instead of waiting for the network.
+     *
+     * Called while the current sentence is playing, so it must be safe to run alongside [speak].
+     * The platform voices stream from the device and have nothing to warm: they keep this empty.
+     * A failure here stays silent — the real [speak] reports it in the UI.
+     */
+    suspend fun prepare(request: SpeakRequest) {}
+
     /** Stops whatever is playing; safe to call when idle. */
     fun stop()
 

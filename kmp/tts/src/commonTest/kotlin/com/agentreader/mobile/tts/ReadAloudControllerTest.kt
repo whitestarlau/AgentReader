@@ -19,6 +19,8 @@ class ReadAloudControllerTest {
         private val speakMillis: Long = 0,
     ) : TtsEngine {
         val spoken = mutableListOf<String>()
+        /** Sentences this engine was asked to synthesize ahead of time. */
+        val prepared = mutableListOf<String>()
 
         override val label: String get() = id
 
@@ -28,6 +30,10 @@ class ReadAloudControllerTest {
             spoken += request.text
             if (speakMillis > 0) kotlinx.coroutines.delay(speakMillis)
             return SpeakOutcome.Spoken
+        }
+
+        override suspend fun prepare(request: SpeakRequest) {
+            prepared += request.text
         }
 
         override fun stop() = Unit
@@ -229,6 +235,46 @@ class ReadAloudControllerTest {
 
         assertEquals(listOf("第一页。", "第三页。"), engine.spoken)
         assertEquals(2, page)
+        controller.close()
+    }
+
+    @Test
+    fun theNextSentencesAreSynthesizedWhileThisOnePlays() = runTest {
+        // Without look-ahead the reader waits for the endpoint at every sentence boundary; with
+        // it, the next two are already in the cache when the voice reaches them.
+        val engine = RecordingEngine(speakMillis = 100)
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { "一。二。三。四。" },
+        )
+
+        controller.start()
+        kotlinx.coroutines.delay(50) // still speaking the first sentence
+
+        assertEquals(listOf("二。", "三。"), engine.prepared)
+        assertEquals(listOf("一。"), engine.spoken, "the sentence being played is not synthesized twice")
+        controller.close()
+    }
+
+    @Test
+    fun stoppingDropsTheLookAhead() = runTest {
+        val engine = RecordingEngine(speakMillis = 100)
+        val controller = ReadAloudController(
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            chain = TtsChain(listOf(engine)),
+            textProvider = { "一。二。三。四。" },
+        )
+
+        controller.start()
+        kotlinx.coroutines.delay(50)
+        val before = engine.prepared.size
+        controller.stop()
+        kotlinx.coroutines.delay(200)
+
+        // Nothing more is warmed once the user stopped, and nothing new is spoken.
+        assertEquals(before, engine.prepared.size)
+        assertEquals(listOf("一。"), engine.spoken)
         controller.close()
     }
 

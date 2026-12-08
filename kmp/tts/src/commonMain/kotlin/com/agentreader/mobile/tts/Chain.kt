@@ -1,5 +1,7 @@
 package com.agentreader.mobile.tts
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * Which engines a request may use, and in what order.
  *
@@ -129,6 +131,36 @@ class TtsChain(
         return SpeakOutcome.Failed(
             lastError ?: TtsError(TtsErrorCode.Unavailable, emptyChainMessage(mode)),
         )
+    }
+
+    /**
+     * Warms the engine that would speak [request] next, so the voice does not wait on the network
+     * between two sentences.
+     *
+     * Best effort by design: it runs while the current sentence is playing, so it never throws and
+     * never touches the failure memory — a prefetch that fails must not demote an engine that is
+     * working, nor promote one that is not.
+     */
+    suspend fun prepare(request: SpeakRequest) {
+        for (id in chain()) {
+            val engine = engines.firstOrNull { it.id == id } ?: continue
+            val ready = try {
+                engine.isAvailable()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ready) continue
+            try {
+                engine.prepare(request)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // Warming is best effort: the sentence's own speak() reports any real failure.
+            }
+            return
+        }
     }
 
     fun stop() = engines.forEach { it.stop() }
