@@ -19,6 +19,7 @@ import com.agentreader.mobile.ai.WebSearchConfig
 import com.agentreader.mobile.ai.WebSearchTool
 import com.agentreader.mobile.ai.createSearchBackend
 import com.agentreader.mobile.ai.StoredMessage
+import com.agentreader.mobile.ai.TimelineItem
 import com.agentreader.mobile.ai.buildSystemPrompt
 import com.agentreader.mobile.ai.createChatProvider
 import com.agentreader.mobile.engine.Annotation
@@ -33,9 +34,11 @@ import kotlinx.coroutines.launch
 
 /** One row in the chat transcript. */
 data class UiMessage(
+    val id: String,
     val role: String,
     val text: String,
-    val tools: List<String> = emptyList(),
+    /** Assistant turns: thinking and tool calls, folded into one collapsed line by the panel. */
+    val timeline: List<TimelineItem> = emptyList(),
 )
 
 /**
@@ -64,7 +67,9 @@ class ChatController(
         private set
     var streamedText by mutableStateOf("")
         private set
-    var streamedTools = mutableStateListOf<String>()
+
+    /** The work log of the answer being streamed, updated in place as thinking and tools arrive. */
+    val streamedTimeline = mutableStateListOf<TimelineItem>()
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -92,12 +97,8 @@ class ChatController(
         if (streaming) stop()
         active = meta
         messages.clear()
-        for (row in store.read(docId, meta.id)) {
-            messages += UiMessage(
-                role = row.role,
-                text = row.content,
-                tools = if (row.toolCalls.isEmpty()) emptyList() else row.toolCalls.map { "调用 ${it.name}" },
-            )
+        for (row in store.turns(docId, meta.id)) {
+            messages += UiMessage(id = row.id, role = row.role, text = row.content, timeline = row.timeline)
         }
     }
 
@@ -143,7 +144,7 @@ class ChatController(
 
     fun export(format: ChatExportFormat): ExportedFile? {
         val conversation = active ?: return null
-        val rows = store.read(docId, conversation.id)
+        val rows = store.turns(docId, conversation.id)
         if (rows.isEmpty()) return null
         val title = conversation.title.ifEmpty { "对话" }
         val text = ChatExporter.export(document.meta.displayTitle(), title, rows, format)
@@ -250,8 +251,9 @@ class ChatController(
         error = null
         needsAiSetup = false
         val now = currentTimeMillis()
-        store.append(docId, conversation.id, StoredMessage(id = newUuid(), timestamp = now, role = "user", content = trimmed))
-        messages += UiMessage(role = "user", text = trimmed)
+        val userRow = StoredMessage(id = newUuid(), timestamp = now, role = "user", content = trimmed)
+        store.append(docId, conversation.id, userRow)
+        messages += UiMessage(id = userRow.id, role = "user", text = trimmed)
         autoTitle(conversation, trimmed)
 
         val history = store.chatMessages(docId, conversation.id).toMutableList()
@@ -271,20 +273,25 @@ class ChatController(
 
         streaming = true
         streamedText = ""
-        streamedTools.clear()
+        streamedTimeline.clear()
         val generation = ++streamGeneration
         job = scope.launch {
             // The conversation id doubles as the OpenCode session id, like the Electron build.
             val engine = ChatEngine(createChatProvider(config), config, toolBox, sessionId = conversation.id)
-            val before = history.size
             try {
                 engine.run(history).collect { event ->
                     // A newer stream (or a switch to another conversation) owns the screen now.
                     if (generation != streamGeneration) return@collect
                     when (event) {
                         is ChatEvent.Text -> streamedText += event.delta
-                        is ChatEvent.ToolStarted -> streamedTools += "调用 ${event.call.name}"
-                        is ChatEvent.ToolFinished -> streamedTools += "完成 ${event.call.name}（${event.output.take(40)}）"
+                        is ChatEvent.Reasoning -> appendReasoning(event.delta)
+                        is ChatEvent.ToolStarted -> streamedTimeline += TimelineItem.Tool(
+                            id = event.call.id,
+                            name = event.call.name,
+                            args = event.call.arguments,
+                            pending = true,
+                        )
+                        is ChatEvent.ToolFinished -> finishTool(event.call.id, event.output)
                         is ChatEvent.Error -> {
                             error = event.message
                             // "还没有填 API Key" / "不是密钥" are configuration problems, not network
@@ -295,38 +302,60 @@ class ChatController(
                     }
                 }
             } finally {
-                // Whatever arrived belongs to the conversation that asked, even if the user has since
-                // switched away or started another stream.
-                for (message in history.drop(before)) {
-                    store.append(
-                        docId,
-                        conversation.id,
-                        StoredMessage(
-                            id = newUuid(),
-                            timestamp = currentTimeMillis(),
-                            role = message.role,
-                            content = message.content,
-                            toolCalls = message.toolCalls,
-                            toolCallId = message.toolCallId,
-                            name = message.name,
-                        ),
-                    )
+                // What arrived belongs to the conversation that asked, even if the user has since
+                // switched away or started another stream. The turn is one row: answer text plus the
+                // thinking/tool log behind it (the desktop app's shape) — the tool loop itself stays
+                // in memory and is rebuilt from that log when the next question needs it.
+                val answer = streamedText
+                val timeline = streamedTimeline.toList()
+                if (answer.isNotEmpty() || timeline.isNotEmpty()) {
+                    runCatching {
+                        store.append(
+                            docId,
+                            conversation.id,
+                            StoredMessage(
+                                id = newUuid(),
+                                timestamp = currentTimeMillis(),
+                                role = "assistant",
+                                content = answer,
+                                timeline = timeline,
+                            ),
+                        )
+                    }
                 }
                 if (generation == streamGeneration) {
                     streaming = false
-                    if (streamedText.isNotEmpty() && active?.id == conversation.id) {
+                    if (active?.id == conversation.id && (answer.isNotEmpty() || timeline.isNotEmpty())) {
                         messages += UiMessage(
+                            id = newUuid(),
                             role = "assistant",
-                            text = streamedText,
-                            tools = streamedTools.toList(),
+                            text = answer,
+                            timeline = timeline,
                         )
                     }
                     streamedText = ""
-                    streamedTools.clear()
+                    streamedTimeline.clear()
                 }
                 conversations = store.list(docId)
             }
         }
+    }
+
+    /** Reasoning arrives in deltas; everything since the last tool call is one burst of thinking. */
+    private fun appendReasoning(delta: String) {
+        val last = streamedTimeline.lastOrNull()
+        if (last is TimelineItem.Reasoning) {
+            streamedTimeline[streamedTimeline.lastIndex] = last.copy(content = last.content + delta)
+        } else {
+            streamedTimeline += TimelineItem.Reasoning(delta)
+        }
+    }
+
+    private fun finishTool(id: String, output: String) {
+        val index = streamedTimeline.indexOfLast { it is TimelineItem.Tool && it.id == id }
+        if (index < 0) return
+        val tool = streamedTimeline[index] as TimelineItem.Tool
+        streamedTimeline[index] = tool.copy(result = output, pending = false)
     }
 }
 

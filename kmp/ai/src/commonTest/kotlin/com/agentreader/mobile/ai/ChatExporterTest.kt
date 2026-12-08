@@ -44,4 +44,26 @@ class ChatExporterTest {
         assertTrue(root["messages"].toString().contains("\"toolCalls\""))
         assertTrue(root["document"].toString().contains("Book"))
     }
+
+    @Test
+    fun markdownFoldsTheTimelineLikeTheDesktopExporter() {
+        val rows = listOf(
+            StoredMessage(id = "m1", timestamp = 1, role = "user", content = "你好"),
+            StoredMessage(
+                id = "m2",
+                timestamp = 2,
+                role = "assistant",
+                content = "答案",
+                timeline = listOf(
+                    TimelineItem.Reasoning("想一想"),
+                    TimelineItem.Tool("c1", "read_page", "{\"page\":1}", result = "PAGE TEXT", pending = false),
+                ),
+            ),
+        )
+        val text = ChatExporter.export("Book", "对话", rows, ChatExportFormat.Markdown)
+
+        assertTrue(text.contains("<summary>思考</summary>"))
+        assertTrue(text.contains("<summary>工具调用：read_page</summary>"))
+        assertTrue(text.contains("PAGE TEXT"))
+    }
 }

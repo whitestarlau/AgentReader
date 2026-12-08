@@ -7,6 +7,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ConversationStoreTest {
@@ -53,5 +54,31 @@ class ConversationStoreTest {
         store.delete(docId, conversation.id)
         assertTrue(store.list(docId).isEmpty())
         assertTrue(!fs.exists(chatFile))
+    }
+
+    @Test
+    fun timelineUsesTheDesktopShapeAndRoundTrips() {
+        val docId = "0123456789abcdef"
+        fs.createDirectories(library.docDir(docId))
+        fs.write(library.docDir(docId) / "doc.json") { writeUtf8("{\"id\":\"$docId\",\"title\":\"Book\"}") }
+        val conversation = store.create(docId, "对话", now = 10L)
+        val timeline = listOf(
+            TimelineItem.Reasoning("先看看目录"),
+            TimelineItem.Tool("c1", "read_page", "{\"page\":1}", result = "PAGE TEXT", pending = false),
+            TimelineItem.Tool("c2", "read_page", "{\"page\":2}"),
+        )
+        store.append(
+            docId,
+            conversation.id,
+            StoredMessage(id = "a1", timestamp = 20, role = "assistant", content = "答案", timeline = timeline),
+        )
+
+        val line = fs.read(library.docDir(docId) / "chats" / "${conversation.id}.jsonl") { readUtf8() }.trim()
+        assertTrue(line.contains("\"kind\":\"reasoning\""), line)
+        assertTrue(line.contains("\"kind\":\"tool\""), line)
+        // A pending call omits the key instead of writing `result: null`, like the desktop app.
+        assertFalse(line.contains("\"result\":null"), line)
+
+        assertEquals(timeline, store.read(docId, conversation.id).single().timeline)
     }
 }

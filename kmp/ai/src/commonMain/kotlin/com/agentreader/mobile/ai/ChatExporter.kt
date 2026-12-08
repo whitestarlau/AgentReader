@@ -49,6 +49,9 @@ object ChatExporter {
                         appendLine(row.content)
                         appendLine()
                     }
+                    if (row.timeline.isNotEmpty()) {
+                        for (item in row.timeline) markdownItem(item)
+                    }
                     for (call in row.toolCalls) {
                         appendLine("<details><summary>工具调用：${call.name}</summary>")
                         appendLine()
@@ -80,6 +83,18 @@ object ChatExporter {
                 "user" -> appendLine("<h2>你</h2><p>${escape(row.content).replace("\n", "<br>")}</p>")
                 "assistant" -> {
                     if (row.content.isNotBlank()) appendLine("<h2>助手</h2><p>${escape(row.content).replace("\n", "<br>")}</p>")
+                    for (item in row.timeline) {
+                        when (item) {
+                            is TimelineItem.Reasoning -> appendLine(
+                                "<details><summary>思考</summary><pre>${escape(item.content)}</pre></details>",
+                            )
+                            is TimelineItem.Tool -> {
+                                appendLine("<details><summary>工具调用：${escape(item.name)}</summary><pre>${escape(item.args)}</pre>")
+                                item.result?.let { appendLine("<pre>${escape(it)}</pre>") }
+                                appendLine("</details>")
+                            }
+                        }
+                    }
                     for (call in row.toolCalls) {
                         appendLine("<details><summary>工具调用：${escape(call.name)}</summary><pre>${escape(call.arguments)}</pre></details>")
                     }
@@ -118,12 +133,66 @@ object ChatExporter {
                                     )
                                 }
                                 row.toolCallId?.let { put("toolCallId", it) }
+                                if (row.timeline.isNotEmpty()) {
+                                    put(
+                                        "timeline",
+                                        JsonArray(
+                                            row.timeline.map { item ->
+                                                buildJsonObject {
+                                                    when (item) {
+                                                        is TimelineItem.Reasoning -> {
+                                                            put("kind", "reasoning")
+                                                            put("content", item.content)
+                                                        }
+                                                        is TimelineItem.Tool -> {
+                                                            put("kind", "tool")
+                                                            put("id", item.id)
+                                                            put("name", item.name)
+                                                            put("args", item.args)
+                                                            item.result?.let { put("result", it) }
+                                                            put("pending", item.pending)
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        ),
+                                    )
+                                }
                             }
                         },
                     ),
                 )
             },
         )
+
+    private fun StringBuilder.markdownItem(item: TimelineItem) {
+        when (item) {
+            is TimelineItem.Reasoning -> {
+                appendLine("<details><summary>思考</summary>")
+                appendLine()
+                appendLine(item.content)
+                appendLine()
+                appendLine("</details>")
+                appendLine()
+            }
+            is TimelineItem.Tool -> {
+                appendLine("<details><summary>工具调用：${item.name}</summary>")
+                appendLine()
+                appendLine("```json")
+                appendLine(item.args)
+                appendLine("```")
+                item.result?.let {
+                    appendLine()
+                    appendLine("```")
+                    appendLine(it.take(4000))
+                    appendLine("```")
+                }
+                appendLine()
+                appendLine("</details>")
+                appendLine()
+            }
+        }
+    }
 
     private fun escape(text: String): String = text
         .replace("&", "&amp;")

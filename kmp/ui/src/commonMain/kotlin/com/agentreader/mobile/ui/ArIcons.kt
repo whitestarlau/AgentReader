@@ -57,6 +57,7 @@ enum class ArIcon {
     Bookmark,
     Info,
     Sparkle,
+    Tool,
     LayoutSingle,
     LayoutSpread,
     LayoutScroll,
@@ -328,6 +329,14 @@ private fun DrawScope.drawArIcon(icon: ArIcon, color: Color, strokeWidth: Float)
         ArIcon.Check -> {
             line(5f, 12f, 10f, 17f)
             line(10f, 17f, 19f, 7f)
+        }
+
+        // A wrench: the work log's tool steps, next to the sparkle used for thinking.
+        ArIcon.Tool -> {
+            circle(8f, 16f, 3.2f)
+            line(10.4f, 13.6f, 17.4f, 6.6f)
+            line(15.6f, 4.8f, 19.2f, 8.4f)
+            line(19.2f, 4.8f, 15.6f, 8.4f)
         }
 
         ArIcon.Trash -> {

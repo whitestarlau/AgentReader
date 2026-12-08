@@ -35,15 +35,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.agentreader.mobile.ai.TimelineItem
 
 /**
  * The AI panel: transcript, streaming text and one input row. It is a plain column so the same
@@ -93,8 +96,13 @@ fun ChatPanel(
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0
 
+    // Land on the bottom of the newest turn, never on its top: the work log sits above the answer,
+    // so aligning the item to the top leaves the text under the fold while the keyboard is up.
     LaunchedEffect(totalItems, controller.streamedText) {
-        if (totalItems > 0) listState.scrollToItem(totalItems - 1)
+        if (totalItems == 0) return@LaunchedEffect
+        // The new bubble has to be measured before an offset can reach its end.
+        withFrameNanos { }
+        listState.requestScrollToItem(totalItems - 1, scrollOffset = Int.MAX_VALUE)
     }
 
     Column(modifier.fillMaxSize()) {
@@ -239,9 +247,9 @@ fun ChatPanel(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(controller.messages) { message -> MessageBubble(message) }
+                items(controller.messages, key = { it.id }) { message -> MessageBubble(message) }
                 if (controller.streaming) {
-                    item { StreamingBubble(controller.streamedText, controller.streamedTools.toList()) }
+                    item { StreamingBubble(controller.streamedText, controller.streamedTimeline.toList()) }
                 }
             }
         }
@@ -447,14 +455,171 @@ private fun MessageBubble(message: UiMessage) {
                 ArIconGlyph(ArIcon.Sparkle, Modifier.size(13.dp), LocalArColors.current.ai, 2.1f)
                 Text("AI", style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
             }
-            MarkdownText(message.text)
-            if (message.tools.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    for (tool in message.tools) {
-                        ToolChip(tool, running = false)
+            if (message.timeline.isNotEmpty()) WorkLog(message.timeline, live = false)
+            if (message.text.isNotBlank()) MarkdownText(message.text)
+        }
+    }
+}
+
+@Composable
+private fun StreamingBubble(text: String, timeline: List<TimelineItem>) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ArIconGlyph(ArIcon.Sparkle, Modifier.size(13.dp), LocalArColors.current.ai, 2.1f)
+            Text("AI", style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
+        }
+        WorkLog(timeline, live = true)
+        if (text.isBlank()) {
+            Text("…", style = MaterialTheme.typography.bodyMedium, color = LocalArColors.current.textMuted)
+        } else {
+            MarkdownText(text)
+        }
+    }
+}
+
+/**
+ * The work behind one answer: every burst of thinking and every tool call folded into a single
+ * line, collapsed until the reader asks for it. Live while the turn streams, so the line reads
+ * "正在思考… / 正在调用 read_page… / 正在生成回答…" instead of a pile of chips.
+ */
+@Composable
+private fun WorkLog(items: List<TimelineItem>, live: Boolean) {
+    if (items.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    val tools = items.filterIsInstance<TimelineItem.Tool>()
+    val reasoning = items.count { it is TimelineItem.Reasoning }
+    val summary = buildList {
+        if (reasoning > 0) add(if (reasoning > 1) "思考 $reasoning 段" else "思考")
+        if (tools.isNotEmpty()) add("工具 ${tools.size} 次")
+    }.joinToString(" · ")
+    val title = if (live) liveLabel(items) else summary
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable { open = !open }
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            ArIconGlyph(
+                if (open) ArIcon.ChevronDown else ArIcon.ChevronRight,
+                Modifier.size(12.dp),
+                LocalArColors.current.textFaint,
+                2.2f,
+            )
+            ArIconGlyph(
+                if (reasoning > 0) ArIcon.Sparkle else ArIcon.Tool,
+                Modifier.size(12.dp),
+                if (live) LocalArColors.current.ai else LocalArColors.current.textMuted,
+                2.2f,
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (live) LocalArColors.current.ai else LocalArColors.current.textMuted,
+            )
+            if (!open && tools.isNotEmpty()) {
+                Text(
+                    tools.map { it.name }.distinct().joinToString("、"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = LocalArColors.current.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for (item in items) TimelineStep(item)
+            }
+        }
+    }
+}
+
+private fun liveLabel(items: List<TimelineItem>): String {
+    val last = items.lastOrNull()
+    return when {
+        last is TimelineItem.Tool && last.pending -> "正在调用 ${last.name}…"
+        last is TimelineItem.Tool -> "正在生成回答…"
+        else -> "正在思考…"
+    }
+}
+
+/** One step of the work log, folded on its own so a long turn still reads as a short list. */
+@Composable
+private fun TimelineStep(item: TimelineItem) {
+    var open by remember { mutableStateOf(false) }
+    val isTool = item is TimelineItem.Tool
+    val title = if (isTool) (item as TimelineItem.Tool).name else "思考"
+    val preview = when (item) {
+        is TimelineItem.Reasoning -> item.content.replace(Regex("\\s+"), " ").trim().take(60)
+        is TimelineItem.Tool -> toolMeta(item.args)
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable { open = !open }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            ArIconGlyph(
+                if (open) ArIcon.ChevronDown else ArIcon.ChevronRight,
+                Modifier.size(11.dp),
+                LocalArColors.current.textFaint,
+                2.2f,
+            )
+            ArIconGlyph(
+                if (isTool) ArIcon.Tool else ArIcon.Sparkle,
+                Modifier.size(11.dp),
+                LocalArColors.current.textMuted,
+                2.2f,
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = LocalArColors.current.textMuted,
+            )
+            if (!open && preview.isNotEmpty()) {
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = LocalArColors.current.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item is TimelineItem.Tool && item.pending) {
+                Text(
+                    "进行中",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = LocalArColors.current.ai,
+                )
+            }
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                when (item) {
+                    is TimelineItem.Reasoning -> if (item.content.isNotBlank()) {
+                        Text(
+                            item.content,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalArColors.current.textMuted,
+                        )
+                    }
+                    is TimelineItem.Tool -> {
+                        if (item.args.isNotBlank() && item.args != "{}") WorkLogBlock(item.args)
+                        item.result?.takeIf { it.isNotBlank() }?.let { WorkLogBlock(it.take(4000)) }
                     }
                 }
             }
@@ -462,43 +627,28 @@ private fun MessageBubble(message: UiMessage) {
     }
 }
 
+/** Arguments and tool output: monospace, muted, wrapped — never taking over the transcript. */
 @Composable
-private fun StreamingBubble(text: String, tools: List<String>) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ArIconGlyph(ArIcon.Sparkle, Modifier.size(13.dp), LocalArColors.current.ai, 2.1f)
-            Text("AI", style = MaterialTheme.typography.labelSmall, color = LocalArColors.current.ai)
-        }
-        if (text.isBlank()) {
-            Text("…", style = MaterialTheme.typography.bodyMedium, color = LocalArColors.current.textMuted)
-        } else {
-            MarkdownText(text)
-        }
-        for (tool in tools) ToolChip(tool, running = tool.startsWith("调用"))
-    }
+private fun WorkLogBlock(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+        color = LocalArColors.current.textMuted,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(8.dp),
+    )
 }
 
-@Composable
-private fun ToolChip(text: String, running: Boolean) {
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(if (running) LocalArColors.current.aiContainer else MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        ArIconGlyph(
-            if (running) ArIcon.Sparkle else ArIcon.Check,
-            Modifier.size(11.dp),
-            if (running) LocalArColors.current.ai else LocalArColors.current.textMuted,
-            2.4f,
-        )
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = if (running) LocalArColors.current.ai else LocalArColors.current.textMuted,
-            maxLines = 1,
-        )
-    }
+/** The one line worth showing while a step is folded, like the desktop's tool summary. */
+private fun toolMeta(args: String): String {
+    fun field(name: String): String? = Regex("\"$name\"\\s*:\\s*(\"([^\"]*)\"|([^,}\\s]+))")
+        .find(args)
+        ?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+    field("query")?.let { return it.take(60) }
+    field("chapter")?.let { return "第 $it 章" }
+    field("page")?.let { return "第 $it 页" }
+    return ""
 }

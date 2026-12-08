@@ -194,6 +194,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier) {
                 is MdBlock.Paragraph -> Text(block.text, style = MaterialTheme.typography.bodyMedium)
                 is MdBlock.Code -> Surface(
                     color = Color(0xFF1A1A1A),
+                    contentColor = Color(0xFFE8E8E8),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
