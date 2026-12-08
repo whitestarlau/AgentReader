@@ -2,6 +2,7 @@ package com.agentreader.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,13 +99,47 @@ fun ChatPanel(
     val listState = rememberLazyListState()
     val totalItems = controller.messages.size + if (controller.streaming) 1 else 0
 
-    // Land on the bottom of the newest turn, never on its top: the work log sits above the answer,
-    // so aligning the item to the top leaves the text under the fold while the keyboard is up.
-    LaunchedEffect(totalItems, controller.streamedText) {
-        if (totalItems == 0) return@LaunchedEffect
-        // The new bubble has to be measured before an offset can reach its end.
-        withFrameNanos { }
-        listState.requestScrollToItem(totalItems - 1, scrollOffset = Int.MAX_VALUE)
+    // Follow the newest token only while the reader is parked at the bottom. A finished scroll
+    // decides that: dragging away stops following, coming back to the bottom starts it again.
+    // The answer growing mid-stream must not count as "the reader left".
+    var followBottom by remember(controller.active?.id) { mutableStateOf(true) }
+    var seenUsers by remember(controller.active?.id) { mutableStateOf(0) }
+    var autoScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        var wasScrolling = false
+        snapshotFlow { listState.isScrollInProgress && !autoScrolling }.collect { scrolling ->
+            if (wasScrolling && !scrolling) followBottom = !listState.canScrollForward
+            wasScrolling = scrolling
+        }
+    }
+    val userCount = controller.messages.count { it.role == "user" }
+    LaunchedEffect(userCount) {
+        // Sending a question is an explicit "show me the answer", even from a scrolled-up list.
+        if (userCount > seenUsers) {
+            seenUsers = userCount
+            followBottom = true
+        }
+    }
+    LaunchedEffect(listState, followBottom) {
+        if (!followBottom) return@LaunchedEffect
+        // Keep the end of the transcript visible while content arrives. Watching the layout (not the
+        // state) means the scroll happens after the new bubble has been measured, which is the only
+        // moment the list can actually reach the bottom of a taller answer.
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            last != null && last.index == info.totalItemsCount - 1 &&
+                last.offset + last.size <= info.viewportEndOffset + 8
+        }.collect { atEnd ->
+            if (!atEnd && !listState.isScrollInProgress) {
+                autoScrolling = true
+                try {
+                    listState.scrollBy(1_000_000f)
+                } finally {
+                    autoScrolling = false
+                }
+            }
+        }
     }
 
     Column(modifier.fillMaxSize()) {
@@ -652,3 +689,10 @@ private fun toolMeta(args: String): String {
     field("page")?.let { return "第 $it 页" }
     return ""
 }
+
+/**
+ * Puts the end of [index] at the bottom of the viewport. `scrollToItem(index, offset)` aligns the
+ * item's *top* (and clamps the offset to the item), which left the answer under the fold whenever
+ * one turn was taller than the screen; scrolling to the item and then by the measured overflow is
+ * exact.
+ */
