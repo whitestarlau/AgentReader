@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
             readAloud.applyPreferences(
                 rate = com.agentreader.mobile.ui.ReadAloudPreference.rate(settingsFile),
                 engineMode = com.agentreader.mobile.ui.ReadAloudPreference.mode(settingsFile),
+                systemVoiceId = com.agentreader.mobile.ui.ReadAloudPreference.systemVoice(settingsFile),
             )
             readAloud.applyOnlineConfig {
                 com.agentreader.mobile.tts.OpenAiTtsConfig(
@@ -153,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     secrets.put(com.agentreader.mobile.secrets.SecretKeys.TTS_API_KEY, key)
                 },
                 readAloudController = readAloud.controller,
+                readAloudSystemVoice = readAloud.systemVoice,
                 onReadAloudActiveChanged = { active ->
                     if (active) {
                         ensureNotificationPermission()

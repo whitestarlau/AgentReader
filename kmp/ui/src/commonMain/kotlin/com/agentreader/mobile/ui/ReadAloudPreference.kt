@@ -17,6 +17,7 @@ object ReadAloudPreference {
     private const val VOICE_KEY = "ttsVoice"
     private const val EDGE_ENABLED_KEY = "ttsEdgeEnabled"
     private const val EDGE_VOICE_KEY = "ttsEdgeVoice"
+    private const val SYSTEM_VOICE_KEY = "ttsSystemVoice"
 
     /** Voices every OpenAI-compatible server understands. */
     val VOICES: List<String> = listOf("alloy", "echo", "fable", "onyx", "nova", "shimmer")
@@ -54,6 +55,17 @@ object ReadAloudPreference {
                 EDGE_VOICE_KEY to voice.trim().ifEmpty { com.agentreader.mobile.tts.DEFAULT_EDGE_VOICE },
             ),
         )
+    }
+
+    /**
+     * The device voice the user picked, by the platform's own id (Android `Voice.name`, iOS voice
+     * identifier, macOS `say` voice name). Null keeps the system default.
+     */
+    fun systemVoice(settings: SettingsFile): String? =
+        settings.readValues()[SYSTEM_VOICE_KEY]?.takeIf { it.isNotBlank() }
+
+    fun writeSystemVoice(settings: SettingsFile, id: String?) {
+        write(settings, mapOf(SYSTEM_VOICE_KEY to (id ?: "")))
     }
 
     /** 0.5× … 2.5×, defaulting to normal speed. Out-of-range values are clamped, not rejected. */

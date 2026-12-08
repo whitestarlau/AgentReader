@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Application-scoped owner of read-aloud.
@@ -47,10 +48,14 @@ class ReadAloudHost(context: Context) {
 
     val controller = ReadAloudController(
         scope = scope,
-        // Edge 排在系统语音前面：好听得多，而且失败会自动落到本机语音（auto 模式）。
-        chain = TtsChain(listOf(deviceVoice, onlineVoice, edgeVoice), TtsEngineMode.Auto),
+        // Order inside a class is the order 自动 tries: Edge first (free, natural), then the
+        // keyed OpenAI-compatible endpoint, then the device voice. A failure falls to the next.
+        chain = TtsChain(listOf(deviceVoice, edgeVoice, onlineVoice), TtsEngineMode.Auto),
         textProvider = { "" },
     )
+
+    /** 设置 → 朗读 shows this engine's status, voices and 试听. */
+    val systemVoice: com.agentreader.mobile.tts.SystemVoiceEngine get() = deviceVoice
 
     /** True while a document is open and the reader has registered its text provider. */
     var readerAttached: Boolean = false
@@ -70,10 +75,11 @@ class ReadAloudHost(context: Context) {
         if (controller.status.state != ReadAloudState.Idle) controller.stop()
     }
 
-    /** Speed and policy come from `settings.json`, read when a document is opened. */
-    fun applyPreferences(rate: Float, engineMode: TtsEngineMode) {
+    /** Speed, policy and the picked device voice come from `settings.json`. */
+    fun applyPreferences(rate: Float, engineMode: TtsEngineMode, systemVoiceId: String? = null) {
         controller.rate = rate
         controller.updateEngineMode(engineMode)
+        scope.launch { runCatching { deviceVoice.selectVoice(systemVoiceId) } }
     }
 
     /**

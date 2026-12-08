@@ -299,6 +299,14 @@ fun main(args: Array<String>) {
                 if (file.isFile) state.importPath(file.name, file.absolutePath)
             }
 
+        // One device voice for the whole window: 设置 → 朗读 picks a voice on the same instance
+        // the reader speaks through, so the choice applies without a restart.
+        val desktopVoice = remember {
+            CommandLineTtsEngine(
+                initialVoice = com.agentreader.mobile.ui.ReadAloudPreference.systemVoice(settingsFile),
+            )
+        }
+
         var pendingDataDir by remember { mutableStateOf<Path?>(null) }
         var dataDirError by remember { mutableStateOf<String?>(null) }
 
@@ -406,7 +414,8 @@ fun main(args: Array<String>) {
                         settingsFile.lastWriteError?.let { state.reportError("翻页方式没能保存：$it") }
                     }
                 },
-                ttsEngineFactory = { CommandLineTtsEngine() },
+                ttsEngineFactory = { desktopVoice },
+                readAloudSystemVoice = desktopVoice,
                 ttsExtraEngines = {
                     listOf(
                         // 微软的免费朗读端点，排在付费/本机之前：中文自然，失败会自动退回。
@@ -605,6 +614,7 @@ private fun renderToPng(
                 appCommands = renderCommands,
                 // A real engine object so the read-aloud buttons render enabled, like the app.
                 ttsEngineFactory = { CommandLineTtsEngine() },
+                readAloudSystemVoice = CommandLineTtsEngine(),
                 // Shown so screenshots of 设置 → 本机书库 include the storage card.
                 dataDirectory = DataDirectoryInfo(
                     path = dataDir.toAbsolutePath().normalize().toString(),

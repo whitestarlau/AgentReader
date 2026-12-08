@@ -18,7 +18,7 @@ import kotlin.coroutines.resume
  * offline for the voices the user has installed. `AVSpeechUtterance` reports completion through a
  * delegate, so [speak] suspends until the sentence finishes, is cancelled, or fails.
  */
-class IosSystemTtsEngine : TtsEngine {
+class IosSystemTtsEngine : TtsEngine, SystemVoiceEngine {
 
     override val id: String = "system"
     override val label: String = "本机语音（系统朗读）"
@@ -31,6 +31,10 @@ class IosSystemTtsEngine : TtsEngine {
 
     @Volatile
     private var pending: ((SpeakOutcome) -> Unit)? = null
+
+    /** A voice the user picked in 设置 → 朗读; null means "a voice for the text's language". */
+    @Volatile
+    private var selectedVoiceId: String? = null
 
     init {
         synthesizer.delegate = delegate
@@ -46,7 +50,8 @@ class IosSystemTtsEngine : TtsEngine {
         synthesizer.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)
 
         val utterance = AVSpeechUtterance.speechUtteranceWithString(request.text)
-        utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage(request.languageTag)
+        utterance.voice = selectedVoiceId?.let { AVSpeechSynthesisVoice.voiceWithIdentifier(it) }
+            ?: AVSpeechSynthesisVoice.voiceWithLanguage(request.languageTag)
             ?: AVSpeechSynthesisVoice.voiceWithLanguage("zh-CN")
         utterance.rate = (AVSpeechUtteranceDefaultSpeechRate * request.rate).coerceIn(0.1f, 1.0f)
         utterance.pitchMultiplier = request.pitch.coerceIn(0.5f, 2f)
@@ -57,6 +62,42 @@ class IosSystemTtsEngine : TtsEngine {
             synthesizer.speakUtterance(utterance)
         }
     }
+
+    // --- the settings page's view of this engine ------------------------------------------------
+
+    override suspend fun status(): SystemVoiceStatus {
+        val picked = selectedVoiceId?.let { AVSpeechSynthesisVoice.voiceWithIdentifier(it) }
+        val fallback = AVSpeechSynthesisVoice.voiceWithLanguage("zh-CN")
+        return SystemVoiceStatus(
+            available = fallback != null || picked != null,
+            detail = if (fallback != null || picked != null) "已就绪，离线可用" else "这台设备没有中文系统语音",
+            current = picked?.name ?: fallback?.name.orEmpty(),
+        )
+    }
+
+    override suspend fun voices(): List<SystemVoice> =
+        AVSpeechSynthesisVoice.speechVoices()
+            .filterIsInstance<AVSpeechSynthesisVoice>()
+            .filter { it.language.startsWith("zh") }
+            .map {
+                SystemVoice(
+                    id = it.identifier,
+                    label = it.name + languageSuffix(it.language),
+                    languageTag = it.language,
+                )
+            }
+
+    override suspend fun selectVoice(id: String?) {
+        selectedVoiceId = id
+    }
+
+    override suspend fun audition(text: String, rate: Float): SpeakOutcome =
+        speak(SpeakRequest(text, rate = rate))
+
+    /** iOS has no per-app screen for voices; the system one is Settings → Accessibility. */
+    override fun canOpenSystemSettings(): Boolean = false
+
+    override fun openSystemSettings(): Boolean = false
 
     override fun stop() {
         synthesizer.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)

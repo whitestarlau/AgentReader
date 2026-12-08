@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * iOS read-aloud owner: the controller plus the audio-session / lock-screen plumbing.
@@ -21,12 +22,23 @@ class IosReadAloudController(settings: SettingsFile) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    private val deviceVoice = IosSystemTtsEngine()
+
     val controller = ReadAloudController(
         scope = scope,
-        chain = TtsChain(listOf(IosSystemTtsEngine()), ReadAloudPreference.mode(settings)),
+        chain = TtsChain(listOf(deviceVoice), ReadAloudPreference.mode(settings)),
         textProvider = { "" },
         rate = ReadAloudPreference.rate(settings),
     )
+
+    /** 设置 → 朗读 shows this engine's status, voices and 试听. */
+    val systemVoice: com.agentreader.mobile.tts.SystemVoiceEngine get() = deviceVoice
+
+    init {
+        // The voice picked on this device (or synced from another one) applies from the first page.
+        val picked = ReadAloudPreference.systemVoice(settings)
+        scope.launch { runCatching { deviceVoice.selectVoice(picked) } }
+    }
 
     private val bridge = IosReadAloudBridge(controller).also { it.install() }
 

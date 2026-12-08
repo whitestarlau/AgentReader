@@ -84,6 +84,8 @@ fun AgentReaderApp(
     onlineTtsKeyProvider: (() -> String)? = null,
     onOnlineTtsKeyChange: ((String) -> Unit)? = null,
     readAloudController: com.agentreader.mobile.tts.ReadAloudController? = null,
+    /** The platform voice, for 设置 → 朗读 (status, voice picker, 试听). */
+    readAloudSystemVoice: com.agentreader.mobile.tts.SystemVoiceEngine? = null,
     onReadAloudActiveChanged: ((Boolean) -> Unit)? = null,
     /** Screenshot / deep-link entry ("shelf", "notes", "chats", "settings"); null starts on the shelf. */
     initialTab: String? = null,
@@ -236,6 +238,7 @@ fun AgentReaderApp(
                                     onAppearanceChange = changeAppearance,
                                     onlineTtsKeyProvider = onlineTtsKeyProvider,
                                     onOnlineTtsKeyChange = onOnlineTtsKeyChange,
+                                    systemVoice = readAloudSystemVoice,
                                     onLibraryChanged = {
                                         state.refresh()
                                         tab = AppTab.Shelf

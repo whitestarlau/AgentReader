@@ -1,9 +1,12 @@
 package com.agentreader.mobile.tts
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -20,7 +23,7 @@ import kotlin.coroutines.resume
  * speaks asynchronously and reports progress through a listener, so [speak] suspends until the
  * utterance finishes, fails, or the user stops it.
  */
-class AndroidSystemTtsEngine(context: Context) : TtsEngine {
+class AndroidSystemTtsEngine(context: Context) : TtsEngine, SystemVoiceEngine {
 
     override val id: String = "system"
     override val label: String = "本机语音（系统 TTS）"
@@ -42,6 +45,10 @@ class AndroidSystemTtsEngine(context: Context) : TtsEngine {
 
     @Volatile
     private var stoppedByUser = false
+
+    /** A voice the user picked in 设置 → 朗读; null means "whatever the system prefers". */
+    @Volatile
+    private var selectedVoiceId: String? = null
 
     private suspend fun ensureStarted(): Boolean {
         if (ready) return true
@@ -120,13 +127,19 @@ class AndroidSystemTtsEngine(context: Context) : TtsEngine {
         val engine = tts
             ?: return SpeakOutcome.Failed(TtsError(TtsErrorCode.Unavailable, "系统语音没有启动"))
 
-        val locale = Locale.forLanguageTag(request.languageTag)
-        val availability = engine.isLanguageAvailable(locale)
-        if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Fall back to the default language rather than staying silent.
-            engine.language = Locale.getDefault()
+        val picked = selectedVoiceId?.let { id -> installedVoices().firstOrNull { it.name == id } }
+        if (picked != null) {
+            // A voice names its own language, so setting it replaces setLanguage().
+            engine.voice = picked
         } else {
-            engine.language = locale
+            val locale = Locale.forLanguageTag(request.languageTag)
+            val availability = engine.isLanguageAvailable(locale)
+            if (availability == TextToSpeech.LANG_MISSING_DATA || availability == TextToSpeech.LANG_NOT_SUPPORTED) {
+                // Fall back to the default language rather than staying silent.
+                engine.language = Locale.getDefault()
+            } else {
+                engine.language = locale
+            }
         }
         engine.setSpeechRate(request.rate.coerceIn(0.5f, 2.5f))
         engine.setPitch(request.pitch.coerceIn(0.5f, 2f))
@@ -150,6 +163,85 @@ class AndroidSystemTtsEngine(context: Context) : TtsEngine {
             }
         }
     }
+
+    // --- the settings page's view of this engine ------------------------------------------------
+
+    private fun installedVoices(): List<Voice> =
+        runCatching { tts?.voices?.toList().orEmpty() }.getOrDefault(emptyList())
+
+    /** Chinese voices first, the offline ones before the ones that want the network. */
+    private fun chineseVoices(): List<Voice> = installedVoices()
+        .filter { it.locale.language == "zh" }
+        .sortedWith(
+            compareByDescending<Voice> { it.locale.country == "CN" }
+                .thenBy { it.isNetworkConnectionRequired },
+        )
+
+    override suspend fun status(): SystemVoiceStatus {
+        if (!ensureStarted()) {
+            return SystemVoiceStatus(false, "系统语音服务没有启动，这台设备可能没有语音引擎")
+        }
+        val engine = tts ?: return SystemVoiceStatus(false, "系统语音服务没有启动")
+        val chinese = runCatching { engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        val ready = chinese != TextToSpeech.LANG_MISSING_DATA && chinese != TextToSpeech.LANG_NOT_SUPPORTED
+        val picked = selectedVoiceId?.let { id -> installedVoices().firstOrNull { it.name == id } }
+        return SystemVoiceStatus(
+            available = ready,
+            detail = when {
+                !ready && chinese == TextToSpeech.LANG_MISSING_DATA -> "系统语音已安装，但还没有中文语音包"
+                !ready -> "这台设备的系统语音不支持中文"
+                picked != null -> "已就绪 · ${picked.locale.getDisplayName(Locale.getDefault())}"
+                else -> "已就绪，离线可用"
+            },
+            current = picked?.name.orEmpty(),
+        )
+    }
+
+    override suspend fun voices(): List<SystemVoice> {
+        if (!ensureStarted()) return emptyList()
+        val seen = mutableSetOf<String>()
+        return chineseVoices().mapNotNull { voice ->
+            val label = buildString {
+                append(voice.locale.getDisplayName(Locale.getDefault()))
+                if (voice.isNetworkConnectionRequired) append(" · 需联网")
+            }
+            if (!seen.add(label)) return@mapNotNull null
+            SystemVoice(id = voice.name, label = label, languageTag = voice.locale.toLanguageTag())
+        }
+    }
+
+    override suspend fun selectVoice(id: String?) {
+        selectedVoiceId = id
+        if (!ensureStarted()) return
+        val engine = tts ?: return
+        if (id == null) {
+            runCatching { engine.language = Locale.forLanguageTag("zh-CN") }
+        } else {
+            installedVoices().firstOrNull { it.name == id }?.let { voice ->
+                runCatching { engine.voice = voice }
+            }
+        }
+    }
+
+    override suspend fun audition(text: String, rate: Float): SpeakOutcome =
+        speak(SpeakRequest(text, rate = rate))
+
+    /**
+     * The screen that installs voice data. Android has no public constant for it, so the OEM key
+     * is tried first and the general settings screen is the fallback.
+     */
+    override fun canOpenSystemSettings(): Boolean = true
+
+    override fun openSystemSettings(): Boolean = runCatching {
+        appContext.startActivity(
+            Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.recoverCatching {
+        appContext.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
 
     override fun stop() {
         stoppedByUser = true

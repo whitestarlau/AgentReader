@@ -63,6 +63,8 @@ fun SettingsScreen(
     onAppearanceChange: (ReaderAppearance) -> Unit,
     onlineTtsKeyProvider: (() -> String)?,
     onOnlineTtsKeyChange: ((String) -> Unit)?,
+    /** The platform voice, so 设置 → 朗读 can report it, audition it and pick a voice. */
+    systemVoice: com.agentreader.mobile.tts.SystemVoiceEngine? = null,
     onLibraryChanged: () -> Unit,
     modifier: Modifier = Modifier,
     dataDirectory: DataDirectoryInfo? = null,
@@ -100,6 +102,7 @@ fun SettingsScreen(
                         settings = readAloudSettings,
                         onlineTtsKeyProvider = onlineTtsKeyProvider,
                         onOnlineTtsKeyChange = onOnlineTtsKeyChange,
+                        systemVoice = systemVoice,
                     )
 
                     SettingsPage.Library -> LibrarySettings(
@@ -172,7 +175,7 @@ fun SettingsScreen(
             ArSettingRow(
                 icon = ArIcon.Headphones,
                 title = "朗读",
-                subtitle = "语速、在线语音与引擎策略",
+                subtitle = "本机语音、Edge、OpenAI 接口与引擎策略",
                 onClick = { page = SettingsPage.ReadAloud },
             )
         }
@@ -816,6 +819,7 @@ private fun ReadAloudSettings(
     settings: SettingsFile?,
     onlineTtsKeyProvider: (() -> String)?,
     onOnlineTtsKeyChange: ((String) -> Unit)?,
+    systemVoice: com.agentreader.mobile.tts.SystemVoiceEngine?,
 ) {
     if (settings == null) {
         ArEmptyState(
@@ -837,10 +841,12 @@ private fun ReadAloudSettings(
 
     SettingsForm {
         Text(
-            "朗读按句推进；本机语音离线可用，不需要 API Key。",
+            "朗读按句推进：每句单独合成，后两句会提前合成好，句与句之间几乎不用等。" +
+                "下面三个引擎各自独立，按「引擎策略」里的顺序挑一个来念。",
             style = MaterialTheme.typography.bodySmall,
             color = LocalArColors.current.textMuted,
         )
+
         SectionLabel("语速")
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -858,79 +864,32 @@ private fun ReadAloudSettings(
             }
         }
 
-        SectionLabel("在线语音（OpenAI 兼容 /audio/speech）")
-        Text(
-            "填了地址与 Key 就会在「自动 / 在线优先」里使用；音频按内容缓存，重复读同一页不再请求。",
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalArColors.current.textMuted,
-        )
-        SettingsField(baseUrl, { baseUrl = it }, "接口地址（含 /v1）", placeholder = "https://api.openai.com/v1")
-        SettingsField(model, { model = it }, "模型", placeholder = "tts-1 / tts-1-hd")
-        SettingsField(voice, { voice = it }, "音色", placeholder = ReadAloudPreference.VOICES.joinToString(" / "))
-        SettingsField(apiKey, { apiKey = it }, "API Key（存系统钥匙串）", password = true)
-        ArButton(
-            "保存在线语音设置",
-            {
+        SystemVoiceCard(settings, systemVoice, rate)
+
+        EdgeCard(settings, edgeEnabled, edgeVoice) { enabled, picked ->
+            edgeEnabled = enabled
+            edgeVoice = picked
+        }
+
+        OpenAiCard(
+            baseUrl = baseUrl,
+            model = model,
+            voice = voice,
+            apiKey = apiKey,
+            onBaseUrl = { baseUrl = it },
+            onModel = { model = it },
+            onVoice = { voice = it },
+            onApiKey = { apiKey = it },
+            onSave = {
                 ReadAloudPreference.writeOnline(settings, baseUrl, model, voice)
                 onOnlineTtsKeyChange?.invoke(apiKey)
             },
-            modifier = Modifier.fillMaxWidth(),
         )
-
-        SectionLabel("Edge 朗读（微软，免费）")
-        Text(
-            "不用 Key，中文音色接近真人；会把这句正文发到微软的服务器，介意就关掉。" +
-                "它排在本机语音前面，网络不好时会自动退回本机语音。",
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalArColors.current.textMuted,
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.small)
-                .clickable {
-                    edgeEnabled = !edgeEnabled
-                    ReadAloudPreference.writeEdge(settings, edgeEnabled, edgeVoice)
-                }
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (edgeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (edgeEnabled) {
-                    ArIconGlyph(ArIcon.Check, Modifier.size(11.dp), MaterialTheme.colorScheme.onPrimary, 2.6f)
-                }
-            }
-            Text(if (edgeEnabled) "已启用 Edge 朗读" else "已关闭 Edge 朗读", style = MaterialTheme.typography.bodyMedium)
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (option in com.agentreader.mobile.tts.EdgeVoices.mandarin) {
-                ArChip(
-                    option.label,
-                    edgeVoice == option.id,
-                    {
-                        edgeVoice = option.id
-                        ReadAloudPreference.writeEdge(settings, edgeEnabled, option.id)
-                    },
-                    icon = if (edgeVoice == option.id) ArIcon.Headphones else null,
-                )
-            }
-        }
 
         SectionLabel("引擎策略")
         Text(
-            "「仅在线」在没有在线引擎时会直接报错，这是预期行为。",
+            "决定一句话该由谁念。自动模式下顺序是：上次成功的引擎 → Edge → OpenAI 兼容接口 → 本机语音。" +
+                "「仅在线」在没有在线引擎时会直接报错，这是预期行为。",
             style = MaterialTheme.typography.bodySmall,
             color = LocalArColors.current.textMuted,
         )
@@ -969,6 +928,278 @@ private fun ReadAloudSettings(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 本机语音：the platform's own engine. It is the only card that can report whether it actually
+ * works on this device (voice data is a separate download on Android), so it carries the status
+ * line, the installed voices, a 试听 button and the way into the system's TTS settings.
+ */
+@Composable
+private fun SystemVoiceCard(
+    settings: SettingsFile,
+    engine: com.agentreader.mobile.tts.SystemVoiceEngine?,
+    rate: Float,
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember(engine) { mutableStateOf<com.agentreader.mobile.tts.SystemVoiceStatus?>(null) }
+    var voices by remember(engine) { mutableStateOf(emptyList<com.agentreader.mobile.tts.SystemVoice>()) }
+    var picked by remember(engine) { mutableStateOf(ReadAloudPreference.systemVoice(settings)) }
+    var auditioning by remember(engine) { mutableStateOf(false) }
+    var error by remember(engine) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(engine) {
+        if (engine == null) return@LaunchedEffect
+        status = runCatching { engine.status() }.getOrNull()
+        voices = runCatching { engine.voices() }.getOrDefault(emptyList())
+    }
+
+    EngineCard(
+        icon = ArIcon.Headphones,
+        title = "本机语音",
+        badge = "离线 · 免 Key",
+        subtitle = "系统自带，不联网；断网也能读",
+    ) {
+        val current = status
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            current == null -> LocalArColors.current.textFaint
+                            current.available -> LocalArColors.current.success
+                            else -> LocalArColors.current.danger
+                        },
+                    ),
+            )
+            Text(
+                current?.detail ?: if (engine == null) "这个宿主没有接入系统语音" else "正在检查系统语音…",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (current?.available == false) LocalArColors.current.danger else LocalArColors.current.textMuted,
+            )
+        }
+
+        if (voices.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ArChip("默认音色", picked == null, {
+                    picked = null
+                    ReadAloudPreference.writeSystemVoice(settings, null)
+                    scope.launch { runCatching { engine?.selectVoice(null) } }
+                })
+                for (option in voices) {
+                    ArChip(option.label, picked == option.id, {
+                        picked = option.id
+                        ReadAloudPreference.writeSystemVoice(settings, option.id)
+                        scope.launch { runCatching { engine?.selectVoice(option.id) } }
+                    })
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ArButton(
+                if (auditioning) "停止" else "试听",
+                tone = ArButtonTone.Outline,
+                size = ArButtonSize.Small,
+                icon = if (auditioning) ArIcon.Stop else ArIcon.Play,
+                enabled = engine != null && (status?.available != false),
+                onClick = {
+                    val voice = engine
+                    when {
+                        voice == null -> Unit
+                        auditioning -> {
+                            voice.stop()
+                            auditioning = false
+                        }
+                        else -> {
+                            auditioning = true
+                            error = null
+                            scope.launch {
+                                val outcome = runCatching {
+                                    voice.audition("这是本机语音的试听，语速和朗读正文时一样。", rate)
+                                }.getOrNull()
+                                auditioning = false
+                                if (outcome is com.agentreader.mobile.tts.SpeakOutcome.Failed) {
+                                    error = outcome.error.message
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            if (engine != null && engine.canOpenSystemSettings()) {
+                ArButton(
+                    "系统语音设置",
+                    tone = ArButtonTone.Ghost,
+                    size = ArButtonSize.Small,
+                    onClick = { engine.openSystemSettings() },
+                )
+            }
+        }
+        error?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = LocalArColors.current.danger)
+        }
+    }
+}
+
+/** Edge 朗读: free, online, no key — a switch and the Mandarin voices. */
+@Composable
+private fun EdgeCard(
+    settings: SettingsFile,
+    enabled: Boolean,
+    voice: String,
+    onChange: (Boolean, String) -> Unit,
+) {
+    EngineCard(
+        icon = ArIcon.Cloud,
+        title = "Edge 朗读",
+        badge = "免费在线 · 免 Key",
+        subtitle = "微软的免费端点，中文接近真人；正文会发到微软服务器",
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable { onChange(!enabled, voice) }
+                .padding(horizontal = 2.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (enabled) {
+                    ArIconGlyph(ArIcon.Check, Modifier.size(11.dp), MaterialTheme.colorScheme.onPrimary, 2.6f)
+                }
+            }
+            Text(if (enabled) "已启用" else "已关闭", style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(
+            "网络不好时自动退回下一个引擎；关掉它就完全不联网。",
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (option in com.agentreader.mobile.tts.EdgeVoices.mandarin) {
+                ArChip(
+                    option.label,
+                    voice == option.id,
+                    {
+                        ReadAloudPreference.writeEdge(settings, enabled, option.id)
+                        onChange(enabled, option.id)
+                    },
+                    icon = if (voice == option.id) ArIcon.Headphones else null,
+                )
+            }
+        }
+    }
+}
+
+/** The OpenAI-compatible endpoint: the only engine the user has to configure by hand. */
+@Composable
+private fun OpenAiCard(
+    baseUrl: String,
+    model: String,
+    voice: String,
+    apiKey: String,
+    onBaseUrl: (String) -> Unit,
+    onModel: (String) -> Unit,
+    onVoice: (String) -> Unit,
+    onApiKey: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    var saved by remember { mutableStateOf(false) }
+    EngineCard(
+        icon = ArIcon.Sparkle,
+        title = "OpenAI 兼容接口",
+        badge = "需要地址与 Key",
+        subtitle = "你自己的 /audio/speech 服务；不填就不参与朗读",
+    ) {
+        SettingsField(baseUrl, { onBaseUrl(it); saved = false }, "接口地址（含 /v1）", placeholder = "https://api.openai.com/v1")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                SettingsField(model, { onModel(it); saved = false }, "模型", placeholder = "tts-1")
+            }
+            Box(Modifier.weight(1f)) {
+                SettingsField(voice, { onVoice(it); saved = false }, "音色", placeholder = "alloy")
+            }
+        }
+        Text(
+            "常用音色：" + ReadAloudPreference.VOICES.joinToString(" / "),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+        SettingsField(apiKey, { onApiKey(it); saved = false }, "API Key（存系统钥匙串）", password = true)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ArButton("保存", size = ArButtonSize.Small, onClick = { onSave(); saved = true })
+            if (saved) {
+                Text("已保存", style = MaterialTheme.typography.bodySmall, color = LocalArColors.current.success)
+            }
+        }
+    }
+}
+
+/** The header + body shape the three engine cards share, so they cannot drift apart. */
+@Composable
+private fun EngineCard(
+    icon: ArIcon,
+    title: String,
+    badge: String,
+    subtitle: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    ArCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ArIconGlyph(icon, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // The badge sits under the title rather than beside it: on a phone the card is only
+                // ~180dp wide, and a pill in the same row squeezed the title to one character a line.
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalArColors.current.textMuted,
+                    )
+                    Text(
+                        badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalArColors.current.textMuted,
+                    )
+                }
+            }
+            content()
         }
     }
 }

@@ -113,6 +113,7 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
         ttsSettings = settingsFile,
         appearanceSettings = settingsFile,
         readAloudController = readAloud.controller,
+        readAloudSystemVoice = readAloud.systemVoice,
         onReadAloudActiveChanged = { active -> readAloud.setActive(active) },
         saveFile = { name, _, bytes -> exporter.export(name, bytes) },
     )
