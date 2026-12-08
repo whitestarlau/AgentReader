@@ -542,6 +542,45 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 单测：`AudioCacheTest` 5 项（key 稳定性、字节往返、未命中返回 null、LRU 淘汰最旧、清空）、
 `OpenAiTtsEngineTest` 5 项（请求体与鉴权、缓存命中仍会播放、未配置、401 归类、空音频报错）。
 
+### 对话面板「点了要等一下才弹出」（2026-12-08）
+
+现象：手机上第一次点阅读页底部的「对话」，页面会先停一下，然后面板才弹出来；第二次之后就快了。
+
+查到的一次性开销有三层，都不是网络：
+
+| 层 | 事实 | 证据 |
+| --- | --- | --- |
+| 首帧构图 | 手机面板是 Material3 `ModalBottomSheet`。它要先测量内容才能开始滑入，所以面板首帧里组合的东西全部算在「点了没动静」那段时间里：对话栏的第一帧要组合几十个节点，并把可见的气泡排版（中文字形/段落缓存是冷的）。第二次打开这些类、字体、Skia 段落缓存都热了，所以只有第一次明显 | 断点：`ChatPanel` 首次组合到 `ModalBottomSheet` 首帧 |
+| 会话数据在主线程读 | `ChatController` 在阅读页组合时就构造，`ConversationStore.list/turns` 当场读 `conversations.json` + `chats/*.jsonl`、逐行反序列化、折叠工具回合；没对话的书还会顺手写一条「默认对话」。真实书库里最大的一份对话是 **332 KB / 4 回合** | 临时基准（JVM）：332 KB 转录读取+折叠 6.5 ms，117 KB 的 5 ms，首次 `store.list` 冷启动 19.7 ms；手机约 3–5 倍 |
+| Markdown 每次重组都重新解析 | `MarkdownText` 在组合里直接 `parseMarkdown`；流式气泡每来一个 token、列表每滚一下都会重跑 | 同一基准：一条 756 字回答 0.28 ms，一整个 6 回合对话 27.6 ms |
+
+做法：
+
+| 部分 | 改法 |
+| --- | --- |
+| 面板先出、内容后到 | 新增 `PanelContentWhenReady`（`ReaderScreen.kt`）：手机上对话栏第一帧只画 `ChatLoading()`（转圈 + 「正在打开对话…」），`withFrameNanos` 之后才组合真正的面板，于是 sheet 立即滑入，转录在已经可见的面板里补上 |
+| 数据全部离开主线程 | `ChatController` 改成 `load()` 起步：`indexLoading`/`transcriptLoading`/`switching` 三个状态 + 统一的 `loading`，`store.list`/`turns`/`create`/`rename`/`delete`/`append` 全走 `Dispatchers.Default`，`Mutex` 串行化读改写；面板用 `ChatLoading()` 表示「还没读到」 |
+| 预取 | `ChatController` 仍在开书时构造，但只是**启动**后台加载；等用户点开面板时转录通常已经在内存里，加载态一闪而过甚至看不到 |
+| 发送不再阻塞那一帧 | `send()` 先把用户气泡放上去（`streaming=true`），落盘、自动命名、历史折叠、当前页文字抽取（PDF 要抽页）都在协程里；落盘用 `NonCancellable`，中途点「停止」也不会丢已经收到的回答 |
+| 缓存 | `MarkdownText` 用 `remember(text)`；工作日志的摘要/正则预览也按 item 缓存；`@` 候选改用后台预读的标注缓存（原来每次按键都读 `annotations.json`）|
+| 排队 | 加载中、或正在「新建/删除对话」时发的问题进 `queuedQuestion`，就绪后再发，不会写进正要离开的那个对话 |
+
+验证（本机）：`./run.sh test` 五个模块 **253 项全绿**；`:ui:compileAndroidMain` 通过。
+
+加载态长这样（手机面板第一帧，为了让这张图能截到，转录读取被临时延到 6 秒）：
+
+![对话面板的加载态](images/screenshot-chat-loading.png)
+
+临时截图 harness（离线渲染同一份书库）：
+
+| 检查 | 结果 |
+| --- | --- |
+| 手机 `--device phone --panel chat` | ✅ 面板、标题行、转录、输入行都在（渲染与改动前逐字节一致，因为最终帧本来就是加载完之后） |
+| 人为把转录读取延到 6 s | ✅ 第一帧就是 sheet + 转圈 + 「正在打开对话…」，不是空白也不是冻结 |
+| 平板 `--device tablet --panel chat` | ✅ 停靠栏照旧 |
+| 临时 harness：`ChatController` 构造 | ✅ 构造后 `loading=true`（构造线程上 0 次磁盘 IO），读完后 `loading` 变 false；`select()` 0.6 ms 返回、117 KB 转录 5 ms 到位 |
+| 临时 harness：接 `tools/mock-llm.py` 发一句 | ✅ `send()` 0.5 ms 返回并立即显示气泡，160 ms 内流式答完；`chats/*.jsonl` 落 2 行（user + assistant），assistant 行带 `read_page` 工具轨迹 —— 工具循环未受影响 |
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

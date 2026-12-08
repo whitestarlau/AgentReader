@@ -28,9 +28,15 @@ import io.github.yuroyami.kitepdf.core.KiteLocation
 import com.agentreader.mobile.engine.Library
 import com.agentreader.mobile.engine.currentTimeMillis
 import com.agentreader.mobile.engine.newUuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** One row in the chat transcript. */
 data class UiMessage(
@@ -44,6 +50,12 @@ data class UiMessage(
 /**
  * Chat for one document: conversations on disk (the desktop app's shape), streaming into the
  * transcript, and the tool loop from `:ai`.
+ *
+ * Nothing here reads the disk on the thread that composes the panel. A book's transcript is a JSONL
+ * file that grows with every answer — this machine's largest is 332 KB / 4 turns — and folding it is
+ * real work; doing it inline is what made the panel appear a beat after the tap instead of on it.
+ * The controller therefore loads behind a [loading] flag, and the reader starts that load as soon as
+ * the book opens, so the panel usually has its transcript before anyone asks for it.
  */
 class ChatController(
     private val library: Library,
@@ -57,7 +69,31 @@ class ChatController(
     private val store = ConversationStore(library)
     private val docId = document.meta.id
 
-    var conversations by mutableStateOf(store.list(docId))
+    /** Serialises the store's read-modify-write cycles now that they run off the main thread. */
+    private val storeLock = Mutex()
+
+    /** True until the conversation index has been read. */
+    var indexLoading by mutableStateOf(true)
+        private set
+
+    /** True while one conversation's transcript is being read. */
+    var transcriptLoading by mutableStateOf(false)
+        private set
+
+    /**
+     * True while a conversation is being created or replaced. A question asked in that window has no
+     * conversation of its own yet — sending it would put it in the one being left behind — so it
+     * waits in [queuedQuestion] like one asked before the first load finished.
+     */
+    private var switching by mutableStateOf(false)
+
+    /**
+     * True when the panel has nothing to draw yet. The panel shows a spinner for this rather than an
+     * empty transcript, so a slow load never looks like a tap that did nothing.
+     */
+    val loading: Boolean get() = switching || indexLoading || (transcriptLoading && messages.isEmpty())
+
+    var conversations by mutableStateOf<List<ConversationMeta>>(emptyList())
         private set
     var active by mutableStateOf<ConversationMeta?>(null)
         private set
@@ -82,12 +118,60 @@ class ChatController(
     /** Bumped on every send: a cancelled stream must not clear the state of a newer one. */
     private var streamGeneration = 0
 
+    private var indexJob: Job? = null
+    private var transcriptJob: Job? = null
+    private var annotationsJob: Job? = null
+
+    /** A conversation asked for before the index finished reading (`library → 对话 → 打开`). */
+    private var requestedConversationId: String? = null
+
+    /**
+     * A question asked before the transcript finished loading — the selection menu's 解释/翻译 can do
+     * that on the frame a book opens. It is sent as soon as the panel has a conversation to send it in.
+     */
+    private var queuedQuestion: String? = null
+
+    /** Annotations for the `@` menu, read once in the background instead of on every keystroke. */
+    private var annotations: List<Annotation> = emptyList()
+
     init {
-        val existing = conversations.firstOrNull()
-        if (existing != null) {
-            select(existing)
-        } else {
-            select(store.create(docId, "默认对话").also { conversations = store.list(docId) })
+        load()
+    }
+
+    /**
+     * Reads the conversation index (and creates the book's first conversation if it has none), then
+     * opens the newest one. Safe to call again; a newer call wins.
+     */
+    fun load() {
+        indexJob?.cancel()
+        indexLoading = true
+        indexJob = scope.launch {
+            val listed = withContext(Dispatchers.Default) {
+                storeLock.withLock {
+                    val existing = store.list(docId)
+                    if (existing.isNotEmpty()) {
+                        existing
+                    } else {
+                        // A chat panel with no conversation cannot send anything, and creating one
+                        // later would put a write on the frame of the first send instead.
+                        runCatching { store.create(docId, DEFAULT_CONVERSATION_TITLE) }
+                        store.list(docId)
+                    }
+                }
+            }
+            conversations = listed
+            indexLoading = false
+            val requested = requestedConversationId
+            requestedConversationId = null
+            val target = requested?.let { id -> listed.firstOrNull { it.id == id } }
+                ?: listed.firstOrNull()
+            if (target != null) {
+                select(target)
+            } else {
+                // A read-only data directory can refuse to create the conversation; the panel then
+                // shows the empty state and a send creates one on demand (see [ensureConversation]).
+                transcriptLoading = false
+            }
         }
     }
 
@@ -95,47 +179,93 @@ class ChatController(
         // Streaming into a transcript that is no longer on screen would show the answer in the wrong
         // conversation; switching away simply ends the stream (what already arrived is saved).
         if (streaming) stop()
+        transcriptJob?.cancel()
         active = meta
         messages.clear()
-        for (row in store.turns(docId, meta.id)) {
-            messages += UiMessage(id = row.id, role = row.role, text = row.content, timeline = row.timeline)
+        transcriptLoading = true
+        transcriptJob = scope.launch {
+            val rows = withContext(Dispatchers.Default) {
+                storeLock.withLock { store.turns(docId, meta.id) }
+            }
+            // A newer selection owns the panel now; its own job clears the flag.
+            if (active?.id != meta.id) return@launch
+            messages.clear()
+            for (row in rows) {
+                messages += UiMessage(
+                    id = row.id,
+                    role = row.role,
+                    text = row.content,
+                    timeline = row.timeline,
+                )
+            }
+            transcriptLoading = false
+            preloadAnnotations()
+            sendQueuedQuestion()
         }
     }
 
     /** Opens a conversation chosen elsewhere (the library-wide 对话 tab). */
     fun selectById(id: String) {
-        conversations = store.list(docId)
-        conversations.firstOrNull { it.id == id }?.let(::select)
+        val known = conversations.firstOrNull { it.id == id }
+        if (known != null) {
+            select(known)
+        } else {
+            // The index is still loading (the chat tab can open a book and its conversation in one
+            // go); remember the choice and apply it when it arrives.
+            requestedConversationId = id
+        }
     }
 
     fun newConversation() {
-        val meta = store.create(docId, nextConversationTitle())
-        conversations = store.list(docId)
-        select(meta)
+        switching = true
+        scope.launch {
+            try {
+                val created = withContext(Dispatchers.Default) {
+                    storeLock.withLock {
+                        val meta = store.create(docId, nextConversationTitle(store.list(docId).map { it.title }))
+                        meta to store.list(docId)
+                    }
+                }
+                conversations = created.second
+                select(created.first)
+            } finally {
+                // A read-only directory can fail this; the panel must not stay on its spinner.
+                switching = false
+            }
+            sendQueuedQuestion()
+        }
     }
 
     /**
      * "新对话", "新对话 2", … A conversation the user has not named yet still has to be told apart in
      * the switcher, otherwise every row reads 新对话 and picking one is a guess.
      */
-    private fun nextConversationTitle(): String {
-        val used = store.list(docId).map { it.title }
-        if ("新对话" !in used) return "新对话"
+    private fun nextConversationTitle(used: List<String>): String {
+        if (NEW_CONVERSATION_TITLE !in used) return NEW_CONVERSATION_TITLE
         var index = 2
-        while ("新对话 $index" in used) index++
-        return "新对话 $index"
+        while ("$NEW_CONVERSATION_TITLE $index" in used) index++
+        return "$NEW_CONVERSATION_TITLE $index"
     }
 
-    /** Names an untouched conversation after its first question, like a chat app does. */
-    private fun autoTitle(conversation: ConversationMeta, firstMessage: String) {
+    /**
+     * Names an untouched conversation after its first question, like a chat app does. Runs inside
+     * the send coroutine: the rename rewrites `conversations.json`, which the UI thread has no
+     * business waiting for.
+     */
+    private suspend fun autoTitle(conversation: ConversationMeta, firstMessage: String) {
         if (conversation.title.trim() !in ConversationPlaceholderTitles) return
         val title = conversationTitleFrom(firstMessage)
         if (title.isEmpty()) return
         // Naming is cosmetic: a read-only data directory must not turn a normal send into an exception.
         runCatching {
-            store.rename(docId, conversation.id, title)
-            conversations = store.list(docId)
-            active = conversations.firstOrNull { it.id == conversation.id } ?: active
+            val listed = withContext(NonCancellable + Dispatchers.Default) {
+                storeLock.withLock {
+                    store.rename(docId, conversation.id, title)
+                    store.list(docId)
+                }
+            }
+            conversations = listed
+            active = listed.firstOrNull { it.id == conversation.id } ?: active
         }
     }
 
@@ -158,10 +288,16 @@ class ChatController(
     /** One @-mention the input can insert. */
     data class MentionItem(val token: String, val label: String)
 
-    /** Chapters/pages/annotations matching [query] (empty query shows a short default list). */
+    /**
+     * Chapters/pages/annotations matching [query] (empty query shows a short default list).
+     *
+     * Called while the user types `@`, so it must not touch the disk: the annotations it lists were
+     * read in the background by [preloadAnnotations]. Reading them per keystroke is what made the
+     * suggestion row arrive a beat late.
+     */
     fun mentionItems(query: String): List<MentionItem> {
+        preloadAnnotations()
         val items = ArrayList<MentionItem>()
-        val annotations = runCatching { library.annotations(docId) }.getOrDefault(emptyList<Annotation>())
         for (annotation in annotations.take(20)) {
             val snippet = annotation.text?.take(14)?.replace("\n", " ") ?: "标注"
             items += MentionItem("@A${annotation.id.take(8)}", "标注 P${annotation.page} $snippet")
@@ -180,6 +316,16 @@ class ChatController(
         return filtered.take(12)
     }
 
+    /** Keeps the `@` menu's annotations warm; a no-op while a read is already in flight. */
+    private fun preloadAnnotations() {
+        if (annotationsJob?.isActive == true) return
+        annotationsJob = scope.launch {
+            annotations = withContext(Dispatchers.Default) {
+                runCatching { library.annotations(docId) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
     /** Expands `@P12`, `@C3` and `@Aabc12345` in [text] into the content they point at. */
     fun contextFor(text: String): String? {
         val blocks = ArrayList<String>()
@@ -194,10 +340,12 @@ class ChatController(
             val body = document.text(KiteLocation((chapter - 1).coerceAtLeast(0), 0))
             if (body.isNotBlank()) blocks += "【第 $chapter 章】\n" + body.take(600)
         }
-        val annotations = runCatching { library.annotations(docId) }.getOrDefault(emptyList<Annotation>())
+        val known = annotations.ifEmpty {
+            runCatching { library.annotations(docId) }.getOrDefault(emptyList())
+        }
         for (match in Regex("@A([0-9a-fA-F]{8})").findAll(text)) {
             val key = match.groupValues[1]
-            val annotation = annotations.firstOrNull { it.id.startsWith(key) } ?: continue
+            val annotation = known.firstOrNull { it.id.startsWith(key) } ?: continue
             val body = annotation.text.orEmpty()
             if (body.isNotBlank()) blocks += "【第 ${annotation.page} 页标注】\n" + body.take(600)
         }
@@ -213,22 +361,75 @@ class ChatController(
         return CompositeToolBox(parts)
     }
 
+    /**
+     * The request this question turns into: the stored history, the document's system prompt and
+     * whatever the question quoted. Building it reads the transcript and extracts the current page,
+     * so it runs in the send coroutine, not on the tap.
+     */
+    private fun requestHistory(
+        rows: List<ChatMessage>,
+        question: String,
+        toolBox: ToolBox,
+    ): MutableList<ChatMessage> {
+        val history = rows.toMutableList()
+        val system = buildSystemPrompt(
+            title = document.meta.displayTitle(),
+            format = document.format,
+            pageCount = document.knownPageCount(),
+            chapterCount = document.kite.chapterCount,
+            currentText = currentText(),
+            tools = toolBox.definitions,
+        )
+        history.add(0, ChatMessage(role = "system", content = system))
+        // The question is on screen before it is on disk (see [send]); if the append could not happen
+        // — a read-only directory — the model still has to be asked what the user actually asked.
+        val last = history.lastOrNull()
+        if (last?.role != "user" || last.content != question) {
+            history += ChatMessage(role = "user", content = question)
+        }
+        contextFor(question)?.let { referenced ->
+            history.add(1, ChatMessage(role = "system", content = "用户这次引用了以下内容：\n$referenced"))
+        }
+        return history
+    }
+
     fun renameActive(title: String) {
         val conversation = active ?: return
         val clean = title.trim()
         if (clean.isEmpty()) return
-        store.rename(docId, conversation.id, clean)
-        conversations = store.list(docId)
-        active = conversations.firstOrNull { it.id == conversation.id } ?: active
+        scope.launch {
+            val listed = withContext(Dispatchers.Default) {
+                storeLock.withLock {
+                    store.rename(docId, conversation.id, clean)
+                    store.list(docId)
+                }
+            }
+            conversations = listed
+            active = listed.firstOrNull { it.id == conversation.id } ?: active
+        }
     }
 
     fun deleteActive() {
         val conversation = active ?: return
-        store.delete(docId, conversation.id)
-        conversations = store.list(docId)
-        val next = conversations.firstOrNull()
-            ?: store.create(docId, nextConversationTitle()).also { conversations = store.list(docId) }
-        select(next)
+        switching = true
+        scope.launch {
+            try {
+                val listed = withContext(Dispatchers.Default) {
+                    storeLock.withLock {
+                        store.delete(docId, conversation.id)
+                        store.list(docId).ifEmpty {
+                            runCatching { store.create(docId, nextConversationTitle(emptyList())) }
+                            store.list(docId)
+                        }
+                    }
+                }
+                conversations = listed
+                listed.firstOrNull()?.let(::select) ?: run { active = null; transcriptLoading = false }
+            } finally {
+                switching = false
+            }
+            sendQueuedQuestion()
+        }
     }
 
     fun stop() {
@@ -239,8 +440,13 @@ class ChatController(
 
     fun send(text: String) {
         val trimmed = text.trim()
-        val conversation = active ?: return
         if (trimmed.isEmpty() || streaming) return
+        if (loading) {
+            // Nothing to send it in yet: keep it and send it the moment the transcript is there.
+            queuedQuestion = trimmed
+            return
+        }
+        val conversation = active ?: ensureConversation() ?: return
         val config = configProvider()
         if (config == null) {
             // config == null means the address is missing, not the key: say which one.
@@ -250,35 +456,53 @@ class ChatController(
         }
         error = null
         needsAiSetup = false
-        val now = currentTimeMillis()
-        val userRow = StoredMessage(id = newUuid(), timestamp = now, role = "user", content = trimmed)
-        store.append(docId, conversation.id, userRow)
-        messages += UiMessage(id = userRow.id, role = "user", text = trimmed)
-        autoTitle(conversation, trimmed)
-
-        val history = store.chatMessages(docId, conversation.id).toMutableList()
-        val toolBox = buildTools()
-        val system = buildSystemPrompt(
-            title = document.meta.displayTitle(),
-            format = document.format,
-            pageCount = document.knownPageCount(),
-            chapterCount = document.kite.chapterCount,
-            currentText = currentText(),
-            tools = toolBox.definitions,
+        val userRow = StoredMessage(
+            id = newUuid(),
+            timestamp = currentTimeMillis(),
+            role = "user",
+            content = trimmed,
         )
-        history.add(0, ChatMessage(role = "system", content = system))
-        contextFor(trimmed)?.let { referenced ->
-            history.add(1, ChatMessage(role = "system", content = "用户这次引用了以下内容：\n$referenced"))
-        }
-
+        // The question shows up on the frame of the tap; everything behind it — the JSONL append, the
+        // rename that names the conversation, the history fold and the current page's text (which a
+        // PDF has to extract) — happens off the main thread while "…" is already on screen.
+        messages += UiMessage(id = userRow.id, role = "user", text = trimmed)
         streaming = true
         streamedText = ""
         streamedTimeline.clear()
         val generation = ++streamGeneration
         job = scope.launch {
-            // The conversation id doubles as the OpenCode session id, like the Electron build.
-            val engine = ChatEngine(createChatProvider(config), config, toolBox, sessionId = conversation.id)
+            // NonCancellable: pressing 停止 a moment later must not lose the question the user just
+            // sent — the bubble is already on screen, so the file has to match it.
+            runCatching {
+                withContext(NonCancellable + Dispatchers.Default) {
+                    storeLock.withLock { store.append(docId, conversation.id, userRow) }
+                }
+            }
+            autoTitle(conversation, trimmed)
+            val prepared = runCatching {
+                withContext(Dispatchers.Default) {
+                    val toolBox = buildTools()
+                    // The lock only covers the store read: extracting the current page can be slow on
+                    // a PDF and must not hold up an unrelated rename or load.
+                    val rows = storeLock.withLock { store.chatMessages(docId, conversation.id) }
+                    toolBox to requestHistory(rows, trimmed, toolBox)
+                }
+            }
+            val pair = prepared.getOrNull()
+            if (pair == null) {
+                val failure = prepared.exceptionOrNull()
+                // 停止 (or switching conversations) cancels the job; that is not a send failure.
+                if (failure is CancellationException) return@launch
+                if (generation == streamGeneration) {
+                    error = "这条消息没能发出去：${failure?.message ?: "读取对话失败"}"
+                    streaming = false
+                }
+                return@launch
+            }
+            val (toolBox, history) = pair
             try {
+                // The conversation id doubles as the OpenCode session id, like the Electron build.
+                val engine = ChatEngine(createChatProvider(config), config, toolBox, sessionId = conversation.id)
                 engine.run(history).collect { event ->
                     // A newer stream (or a switch to another conversation) owns the screen now.
                     if (generation != streamGeneration) return@collect
@@ -302,6 +526,8 @@ class ChatController(
                     }
                 }
             } finally {
+                // A cancelled stream still has to save what arrived, so the tail of the turn is
+                // NonCancellable: `withContext` would otherwise bail out immediately and lose it.
                 // What arrived belongs to the conversation that asked, even if the user has since
                 // switched away or started another stream. The turn is one row: answer text plus the
                 // thinking/tool log behind it (the desktop app's shape) — the tool loop itself stays
@@ -310,17 +536,21 @@ class ChatController(
                 val timeline = streamedTimeline.toList()
                 if (answer.isNotEmpty() || timeline.isNotEmpty()) {
                     runCatching {
-                        store.append(
-                            docId,
-                            conversation.id,
-                            StoredMessage(
-                                id = newUuid(),
-                                timestamp = currentTimeMillis(),
-                                role = "assistant",
-                                content = answer,
-                                timeline = timeline,
-                            ),
-                        )
+                        withContext(NonCancellable + Dispatchers.Default) {
+                            storeLock.withLock {
+                                store.append(
+                                    docId,
+                                    conversation.id,
+                                    StoredMessage(
+                                        id = newUuid(),
+                                        timestamp = currentTimeMillis(),
+                                        role = "assistant",
+                                        content = answer,
+                                        timeline = timeline,
+                                    ),
+                                )
+                            }
+                        }
                     }
                 }
                 if (generation == streamGeneration) {
@@ -336,10 +566,33 @@ class ChatController(
                     streamedText = ""
                     streamedTimeline.clear()
                 }
-                conversations = store.list(docId)
+                runCatching {
+                    val refreshed = withContext(NonCancellable + Dispatchers.Default) {
+                        storeLock.withLock { store.list(docId) }
+                    }
+                    conversations = refreshed
+                }
             }
         }
     }
+
+    private fun sendQueuedQuestion() {
+        val queued = queuedQuestion ?: return
+        queuedQuestion = null
+        send(queued)
+    }
+
+    /**
+     * A conversation for a book whose index came back empty (a read-only directory refused the one
+     * [load] tried to create). Only ever runs on the frame of a send, and only when nothing else
+     * could have worked.
+     */
+    private fun ensureConversation(): ConversationMeta? = runCatching {
+        val meta = store.create(docId, nextConversationTitle(conversations.map { it.title }))
+        conversations = store.list(docId)
+        active = meta
+        meta
+    }.getOrNull()
 
     /** Reasoning arrives in deltas; everything since the last tool call is one burst of thinking. */
     private fun appendReasoning(delta: String) {
@@ -361,6 +614,9 @@ class ChatController(
 
 /** Titles that mean "the user has not named this conversation yet". */
 internal val ConversationPlaceholderTitles = setOf("新对话", "默认对话", "")
+
+private const val DEFAULT_CONVERSATION_TITLE = "默认对话"
+private const val NEW_CONVERSATION_TITLE = "新对话"
 
 /**
  * The opening question turned into a name: first real line, whitespace flattened, cut at 20 chars.

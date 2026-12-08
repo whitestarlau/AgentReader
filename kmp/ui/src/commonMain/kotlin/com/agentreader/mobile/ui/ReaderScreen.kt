@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -663,52 +665,55 @@ fun ReaderScreen(
                         .imePadding()
                         .then(if (panel == ReaderPanel.Chat) Modifier.fillMaxHeight(0.82f) else Modifier),
                 ) {
-                    ReaderPanelBody(
-                        panel = panel,
-                        doc = doc,
-                        view = view,
-                        annotations = annotations,
-                        resolveOutline = { doc.outline() },
-                        currentOutlineIndex = currentOutlineIndex(
-                            entries = doc.outline(),
-                            chapter = if (doc.isEpub) view.currentLocation.chapter else null,
-                            page = if (doc.isEpub) null else view.currentPage + 1,
-                        ),
-                        appearance = appearance,
-                        onAppearanceChange = onAppearanceChange,
-                        onZoomIn = { scope.launch { zoomBy(view, 1.25f) } },
-                        onZoomOut = { scope.launch { zoomBy(view, 0.8f) } },
-                        onZoomReset = { scope.launch { view.resetZoom() } },
-                        chatController = chatController,
-                        quoteForChat = quoteForChat,
-                        onQuoteConsumed = { quoteForChat = null },
-                        saveFile = saveFile,
-                        ttsController = ttsController,
-                        ttsSettings = ttsSettings,
-                        onPickToc = {
-                            panel = ReaderPanel.None
-                            scope.launch { scrollToOutline(view, it) }
-                        },
-                        onPickSearch = { hit, all ->
-                            if (width == ArWidth.Phone) panel = ReaderPanel.None
-                            view.searchHighlights = all.mapNotNull { it.toKiteSearchHit() }
-                            hit.toKiteSearchHit()?.location?.let { location ->
-                                scope.launch { view.scrollTo(location) }
-                            }
-                        },
-                        onPickAnnotation = {
-                            panel = ReaderPanel.None
-                            it.toLocation(doc)?.let { location -> scope.launch { view.scrollTo(location) } }
-                        },
-                        onDeleteAnnotation = { annotation ->
-                            annotations.remove(annotation)
-                            saveOrReport("标注", state::reportError) {
-                                state.engine.library.saveAnnotations(doc.meta.id, annotations.toList())
-                            }
-                            view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
-                        },
-                        onOpenAiSettings = onOpenAiSettings,
-                    )
+                    // The chat transcript composes one frame later; see [PanelContentWhenReady].
+                    PanelContentWhenReady(panel) {
+                        ReaderPanelBody(
+                            panel = panel,
+                            doc = doc,
+                            view = view,
+                            annotations = annotations,
+                            resolveOutline = { doc.outline() },
+                            currentOutlineIndex = currentOutlineIndex(
+                                entries = doc.outline(),
+                                chapter = if (doc.isEpub) view.currentLocation.chapter else null,
+                                page = if (doc.isEpub) null else view.currentPage + 1,
+                            ),
+                            appearance = appearance,
+                            onAppearanceChange = onAppearanceChange,
+                            onZoomIn = { scope.launch { zoomBy(view, 1.25f) } },
+                            onZoomOut = { scope.launch { zoomBy(view, 0.8f) } },
+                            onZoomReset = { scope.launch { view.resetZoom() } },
+                            chatController = chatController,
+                            quoteForChat = quoteForChat,
+                            onQuoteConsumed = { quoteForChat = null },
+                            saveFile = saveFile,
+                            ttsController = ttsController,
+                            ttsSettings = ttsSettings,
+                            onPickToc = {
+                                panel = ReaderPanel.None
+                                scope.launch { scrollToOutline(view, it) }
+                            },
+                            onPickSearch = { hit, all ->
+                                if (width == ArWidth.Phone) panel = ReaderPanel.None
+                                view.searchHighlights = all.mapNotNull { it.toKiteSearchHit() }
+                                hit.toKiteSearchHit()?.location?.let { location ->
+                                    scope.launch { view.scrollTo(location) }
+                                }
+                            },
+                            onPickAnnotation = {
+                                panel = ReaderPanel.None
+                                it.toLocation(doc)?.let { location -> scope.launch { view.scrollTo(location) } }
+                            },
+                            onDeleteAnnotation = { annotation ->
+                                annotations.remove(annotation)
+                                saveOrReport("标注", state::reportError) {
+                                    state.engine.library.saveAnnotations(doc.meta.id, annotations.toList())
+                                }
+                                view.highlights = annotations.mapNotNull { doc.toKiteHighlight(it) }
+                            },
+                            onOpenAiSettings = onOpenAiSettings,
+                        )
+                    }
                 }
             }
         }
@@ -1308,6 +1313,30 @@ private fun panelTitle(panel: ReaderPanel): String = when (panel) {
     ReaderPanel.Chat -> "对话"
     ReaderPanel.Player -> "朗读"
     ReaderPanel.None -> ""
+}
+
+/**
+ * Composes a phone panel's content one frame after the sheet itself.
+ *
+ * Material3 has to measure the sheet before it can slide in, so whatever the panel composes in its
+ * first frame is time the user spends looking at an unchanged page after tapping. A chat transcript
+ * with long answers is expensive to lay out — paragraphs of Chinese text, code blocks, marked-up
+ * answers — which is why the panel used to appear a beat late and then pop in. Drawing one cheap
+ * frame (the loading state) first gets the sheet moving immediately; the transcript then composes
+ * behind an already-visible panel, and shows its own spinner until the file has been read.
+ */
+@Composable
+private fun PanelContentWhenReady(panel: ReaderPanel, content: @Composable () -> Unit) {
+    if (panel != ReaderPanel.Chat) {
+        content()
+        return
+    }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        ready = true
+    }
+    if (ready) content() else ChatLoading()
 }
 
 @Composable

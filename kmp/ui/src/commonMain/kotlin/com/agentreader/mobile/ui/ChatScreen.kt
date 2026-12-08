@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +74,14 @@ fun ChatPanel(
             body = "在「设置 → AI 对话」里填写接口地址、模型与 API Key；配置后会在这里流式回答。",
             modifier = modifier,
         )
+        return
+    }
+
+    // The transcript lives in a JSONL file that is read off the main thread (see ChatController).
+    // Until it is there the panel draws only this: a spinner and a word, which is cheap enough for
+    // the bottom sheet to appear on the very frame the toolbar was tapped.
+    if (controller.loading) {
+        ChatLoading(modifier)
         return
     }
 
@@ -310,14 +319,21 @@ fun ChatPanel(
             }
         }
 
+        // Typing "@" asks for chapters, pages or annotations. The lookup runs here rather than in the
+        // composition itself, and reads annotations from the controller's background cache, so no
+        // keystroke waits on a file.
         val mentionMatch = Regex("@([^@\\s]{0,24})$").find(draft)
-        if (mentionMatch != null) {
-            val items = controller.mentionItems(mentionMatch.groupValues[1])
+        var mentions by remember { mutableStateOf(emptyList<ChatController.MentionItem>()) }
+        LaunchedEffect(mentionMatch?.value) {
+            val query = mentionMatch?.groupValues?.get(1) ?: return@LaunchedEffect
+            mentions = controller.mentionItems(query)
+        }
+        if (mentionMatch != null && mentions.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                for (item in items) {
+                for (item in mentions) {
                     Row(
                         Modifier
                             .clip(CircleShape)
@@ -424,6 +440,28 @@ fun ChatPanel(
     }
 }
 
+/**
+ * What the panel shows while the conversation is being read: an animation and one line, nothing to
+ * measure. Shared with the phone's sheet shell, which draws it for the frame before the panel's real
+ * content composes — the sheet must be able to slide in before the transcript costs anything.
+ */
+@Composable
+internal fun ChatLoading(modifier: Modifier = Modifier, label: String = "正在打开对话…") {
+    Column(
+        modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        Text(
+            label,
+            modifier = Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalArColors.current.textMuted,
+        )
+    }
+}
+
 @Composable
 private fun ArContextPill(icon: ArIcon, text: String) {
     Row(
@@ -523,12 +561,14 @@ private fun StreamingBubble(text: String, timeline: List<TimelineItem>) {
 private fun WorkLog(items: List<TimelineItem>, live: Boolean) {
     if (items.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    val tools = items.filterIsInstance<TimelineItem.Tool>()
-    val reasoning = items.count { it is TimelineItem.Reasoning }
-    val summary = buildList {
-        if (reasoning > 0) add(if (reasoning > 1) "思考 $reasoning 段" else "思考")
-        if (tools.isNotEmpty()) add("工具 ${tools.size} 次")
-    }.joinToString(" · ")
+    val tools = remember(items) { items.filterIsInstance<TimelineItem.Tool>() }
+    val reasoning = remember(items) { items.count { it is TimelineItem.Reasoning } }
+    val summary = remember(items) {
+        buildList {
+            if (reasoning > 0) add(if (reasoning > 1) "思考 $reasoning 段" else "思考")
+            if (tools.isNotEmpty()) add("工具 ${tools.size} 次")
+        }.joinToString(" · ")
+    }
     val title = if (live) liveLabel(items) else summary
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -592,10 +632,12 @@ private fun liveLabel(items: List<TimelineItem>): String {
 private fun TimelineStep(item: TimelineItem) {
     var open by remember { mutableStateOf(false) }
     val isTool = item is TimelineItem.Tool
-    val title = if (isTool) (item as TimelineItem.Tool).name else "思考"
-    val preview = when (item) {
-        is TimelineItem.Reasoning -> item.content.replace(Regex("\\s+"), " ").trim().take(60)
-        is TimelineItem.Tool -> toolMeta(item.args)
+    val title = if (item is TimelineItem.Tool) item.name else "思考"
+    val preview = remember(item) {
+        when (item) {
+            is TimelineItem.Reasoning -> item.content.replace(Regex("\\s+"), " ").trim().take(60)
+            is TimelineItem.Tool -> toolMeta(item.args)
+        }
     }
     Column(Modifier.fillMaxWidth()) {
         Row(

@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -180,8 +181,11 @@ fun inlineMarkdown(text: String, linkColor: Color = Color(0xFF7FB2F0)): Annotate
 
 @Composable
 fun MarkdownText(text: String, modifier: Modifier = Modifier) {
+    // Parsed once per answer, not once per composition: a streaming bubble recomposes on every
+    // token, and the transcript re-composes as the list scrolls.
+    val blocks = remember(text) { parseMarkdown(text) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (block in parseMarkdown(text)) {
+        for (block in blocks) {
             when (block) {
                 is MdBlock.Heading -> Text(
                     block.text,
