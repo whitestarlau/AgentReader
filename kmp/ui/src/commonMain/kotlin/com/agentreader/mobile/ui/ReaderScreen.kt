@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,6 +22,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,16 +34,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +86,8 @@ import io.github.yuroyami.kitepdf.core.KiteBookmark
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
@@ -93,7 +95,6 @@ import kotlin.math.min
 /** The panel that may be docked on a tablet or shown as a bottom sheet on a phone. */
 enum class ReaderPanel { None, Toc, Search, Annotations, Display, Chat, Player }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderScreen(
     state: ReaderAppState,
@@ -606,52 +607,18 @@ fun ReaderScreen(
 
     // Phones slide the panel up over the page; tablets dock it; desktops keep three columns.
     if (width == ArWidth.Phone) {
-        stage(false)
-        if (panel != ReaderPanel.None) {
-            // Only the title bar drags the panel. Material3 puts its drag on the whole sheet, so a
-            // transcript that fits on screen — or one scrolled to its first message — would move
-            // or dismiss the panel instead of scrolling. Sheet gestures are off and the header
-            // carries the drag, which keeps the messages area a plain scrollable.
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            val sheetScope = rememberCoroutineScope()
-            var sheetHeight by remember { mutableStateOf(0f) }
-            var sheetOffset by remember(panel) { mutableStateOf(0f) }
-            var settleJob by remember { mutableStateOf<Job?>(null) }
-            val dismissThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-            val headerDrag = Modifier.draggable(
-                state = rememberDraggableState { delta ->
-                    sheetOffset = (sheetOffset + delta).coerceIn(0f, sheetHeight)
-                },
-                orientation = Orientation.Vertical,
-                onDragStarted = { settleJob?.cancel() },
-                onDragStopped = { velocity ->
-                    settleJob = sheetScope.launch {
-                        val from = sheetOffset
-                        if (from > dismissThreshold || velocity > 1200f) {
-                            animate(
-                                initialValue = from,
-                                targetValue = sheetHeight.coerceAtLeast(from),
-                                animationSpec = tween(durationMillis = 120),
-                            ) { value, _ -> sheetOffset = value }
-                            panel = ReaderPanel.None
-                        } else {
-                            animate(from, 0f, animationSpec = tween(durationMillis = 160)) { value, _ ->
-                                sheetOffset = value
-                            }
-                        }
-                    }
-                },
-            )
-            ModalBottomSheet(
-                onDismissRequest = { panel = ReaderPanel.None },
-                modifier = Modifier
-                    .graphicsLayer { translationY = sheetOffset }
-                    .onSizeChanged { sheetHeight = it.height.toFloat() },
-                sheetState = sheetState,
-                sheetGesturesEnabled = false,
-                containerColor = MaterialTheme.colorScheme.surface,
-                dragHandle = null,
-            ) {
+        Box(Modifier.fillMaxSize()) {
+            stage(false)
+            // A Material3 bottom sheet is a *second window* on Android: creating it costs ~45 ms before
+            // the panel's own composition starts, and its first frame another ~90 ms, so the sheet
+            // pops in rather than slides — which read as "点了没反应". This panel is drawn in the
+            // reader's window instead: it is on screen in the same frame as the tap, and the content
+            // (which reads a transcript off the disk) fills in behind a loading state.
+            PhonePanel(
+                visible = panel != ReaderPanel.None,
+                onDismiss = { panel = ReaderPanel.None },
+                heightFraction = if (panel == ReaderPanel.Chat) 0.82f else 1f,
+            ) { headerDrag ->
                 ReaderPanelHeader(
                     panel = panel,
                     isPhone = true,
@@ -662,8 +629,8 @@ fun ReaderScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .imePadding()
-                        .then(if (panel == ReaderPanel.Chat) Modifier.fillMaxHeight(0.82f) else Modifier),
+                        .weight(1f)
+                        .imePadding(),
                 ) {
                     // The chat transcript composes one frame later; see [PanelContentWhenReady].
                     PanelContentWhenReady(panel) {
@@ -673,11 +640,6 @@ fun ReaderScreen(
                             view = view,
                             annotations = annotations,
                             resolveOutline = { doc.outline() },
-                            currentOutlineIndex = currentOutlineIndex(
-                                entries = doc.outline(),
-                                chapter = if (doc.isEpub) view.currentLocation.chapter else null,
-                                page = if (doc.isEpub) null else view.currentPage + 1,
-                            ),
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             onZoomIn = { scope.launch { zoomBy(view, 1.25f) } },
@@ -805,11 +767,6 @@ fun ReaderScreen(
                             view = view,
                             annotations = annotations,
                             resolveOutline = { doc.outline() },
-                            currentOutlineIndex = currentOutlineIndex(
-                                entries = doc.outline(),
-                                chapter = if (doc.isEpub) view.currentLocation.chapter else null,
-                                page = if (doc.isEpub) null else view.currentPage + 1,
-                            ),
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             onZoomIn = { scope.launch { zoomBy(view, 1.25f) } },
@@ -899,11 +856,6 @@ fun ReaderScreen(
                             view = view,
                             annotations = annotations,
                             resolveOutline = { doc.outline() },
-                            currentOutlineIndex = currentOutlineIndex(
-                                entries = doc.outline(),
-                                chapter = if (doc.isEpub) view.currentLocation.chapter else null,
-                                page = if (doc.isEpub) null else view.currentPage + 1,
-                            ),
                             appearance = appearance,
                             onAppearanceChange = onAppearanceChange,
                             onZoomIn = { scope.launch { zoomBy(view, 1.25f) } },
@@ -1316,14 +1268,121 @@ private fun panelTitle(panel: ReaderPanel): String = when (panel) {
 }
 
 /**
- * Composes a phone panel's content one frame after the sheet itself.
+ * The phone's panel: a sheet-shaped surface drawn inside the reader's own window.
  *
- * Material3 has to measure the sheet before it can slide in, so whatever the panel composes in its
- * first frame is time the user spends looking at an unchanged page after tapping. A chat transcript
- * with long answers is expensive to lay out — paragraphs of Chinese text, code blocks, marked-up
- * answers — which is why the panel used to appear a beat late and then pop in. Drawing one cheap
- * frame (the loading state) first gets the sheet moving immediately; the transcript then composes
- * behind an already-visible panel, and shows its own spinner until the file has been read.
+ * The Material3 bottom sheet this replaces is a separate Android window. Two costs came with it, both
+ * paid on the frame of the tap: creating the window (≈45 ms measured on the Pixel 3a emulator, before
+ * any content composed) and the new window's first traversal (a further ≈90 ms) — and only then did
+ * the sheet's show animation start. So the panel never looked like it reacted to the tap; it appeared
+ * late and popped. Drawn here, the surface is laid out and drawn with the rest of the frame: the panel
+ * is on screen on the frame the toolbar button was tapped, and its content fills in afterwards.
+ *
+ * It keeps what the sheet gave the reader: a scrim that closes on tap, a rounded top edge, a drag from
+ * the title bar only (so the transcript keeps its own scrolling), and a slide-down dismissal.
+ */
+@Composable
+private fun PhonePanel(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    heightFraction: Float,
+    content: @Composable ColumnScope.(headerDrag: Modifier) -> Unit,
+) {
+    var heightPx by remember { mutableStateOf(0f) }
+    var translateY by remember { mutableStateOf(0f) }
+    var exiting by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val dismissThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            // Reopened while the previous panel was still sliding away: cancel that and snap back,
+            // otherwise the panel would stay stuck at a partial offset.
+            settleJob?.cancel()
+            translateY = 0f
+            exiting = false
+        } else if (!exiting) {
+            settleJob?.cancel()
+            exiting = true
+            // A drag that already threw the panel away has nothing left to animate.
+            if (translateY < heightPx - 1f) {
+                animate(
+                    initialValue = translateY,
+                    targetValue = heightPx.coerceAtLeast(1f),
+                    animationSpec = tween(durationMillis = 140),
+                ) { value, _ -> translateY = value }
+            }
+            translateY = 0f
+            exiting = false
+        }
+    }
+
+    if (!visible && !exiting) return
+
+    val headerDrag = Modifier.draggable(
+        state = rememberDraggableState { delta ->
+            translateY = (translateY + delta).coerceIn(0f, heightPx.coerceAtLeast(0f))
+        },
+        orientation = Orientation.Vertical,
+        onDragStarted = { settleJob?.cancel() },
+        onDragStopped = { velocity ->
+            settleJob = scope.launch {
+                if (translateY > dismissThreshold || velocity > 1200f) {
+                    animate(
+                        initialValue = translateY,
+                        targetValue = heightPx.coerceAtLeast(1f),
+                        animationSpec = tween(durationMillis = 130),
+                    ) { value, _ -> translateY = value }
+                    onDismiss()
+                } else {
+                    animate(
+                        initialValue = translateY,
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 160),
+                    ) { value, _ -> translateY = value }
+                }
+            }
+        },
+    )
+
+    Box(Modifier.fillMaxSize()) {
+        // Scrim: dims the page and closes the panel when tapped, like the sheet's own.
+        val dim = if (heightPx > 0f) (1f - translateY / heightPx).coerceIn(0f, 1f) else 1f
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.32f * dim))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(heightFraction.coerceIn(0.1f, 1f))
+                .onSizeChanged { heightPx = it.height.toFloat() }
+                .graphicsLayer { translationY = translateY },
+            shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                content(headerDrag)
+            }
+        }
+    }
+}
+
+/**
+ * Composes a phone panel's content one frame after the panel itself.
+ *
+ * Whatever the panel composes in its first frame has to be measured before that frame can be drawn,
+ * so an expensive transcript (paragraphs of Chinese text, code blocks, marked-up answers) delays the
+ * panel's appearance — the tap looks dead until the layout is done. One cheap frame first (the
+ * loading state) puts the panel on screen immediately; the real content composes behind it, and shows
+ * its own spinner until the conversation has been read.
  */
 @Composable
 private fun PanelContentWhenReady(panel: ReaderPanel, content: @Composable () -> Unit) {
@@ -1339,6 +1398,45 @@ private fun PanelContentWhenReady(panel: ReaderPanel, content: @Composable () ->
     if (ready) content() else ChatLoading()
 }
 
+/**
+ * 目录. The outline is not cheap: an entry KitePDF left untitled borrows the first line of its
+ * target page, so building it extracts one page of text per untitled entry (296 chapters in the test
+ * EPUB cost 296 extractions — tens of seconds on a phone). It used to be built eagerly on the frame
+ * that opened *any* panel, including 对话, which never shows it. Now only this panel asks, off the
+ * main thread, once per document (see [com.agentreader.mobile.engine.LoadedDocument.outline]), and
+ * the reader gets a spinner instead of a stall while it is on its way.
+ */
+@Composable
+private fun TocPanel(
+    doc: LoadedDocument,
+    view: KiteDocViewState,
+    resolveOutline: () -> List<OutlineEntry>,
+    onPick: (OutlineEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var entries by remember(doc.meta.id) { mutableStateOf<List<OutlineEntry>?>(null) }
+    LaunchedEffect(doc.meta.id) {
+        entries = withContext(Dispatchers.Default) { resolveOutline() }
+    }
+    val loaded = entries
+    if (loaded == null) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
+    TocContent(
+        entries = loaded,
+        currentIndex = currentOutlineIndex(
+            entries = loaded,
+            chapter = if (doc.isEpub) view.currentLocation.chapter else null,
+            page = if (doc.isEpub) null else view.currentPage + 1,
+        ),
+        onPick = onPick,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun ReaderPanelBody(
     panel: ReaderPanel,
@@ -1346,7 +1444,6 @@ private fun ReaderPanelBody(
     view: KiteDocViewState,
     annotations: List<Annotation>,
     resolveOutline: () -> List<OutlineEntry>,
-    currentOutlineIndex: Int,
     appearance: ReaderAppearance,
     onAppearanceChange: (ReaderAppearance) -> Unit,
     onZoomIn: () -> Unit,
@@ -1366,9 +1463,10 @@ private fun ReaderPanelBody(
     onOpenAiSettings: (() -> Unit)? = null,
 ) {
     when (panel) {
-        ReaderPanel.Toc -> TocContent(
-            entries = remember(doc.meta.id) { resolveOutline() },
-            currentIndex = currentOutlineIndex,
+        ReaderPanel.Toc -> TocPanel(
+            doc = doc,
+            view = view,
+            resolveOutline = resolveOutline,
             onPick = onPickToc,
             modifier = modifier,
         )
@@ -1389,14 +1487,16 @@ private fun ReaderPanelBody(
             onZoomReset = onZoomReset,
             modifier = modifier,
         )
-        ReaderPanel.Chat -> ChatPanel(
-            controller = chatController,
-            initialDraft = quoteForChat,
-            onDraftConsumed = onQuoteConsumed,
-            onExport = { file -> saveFile?.invoke(file.name, file.mimeType, file.bytes) },
-            modifier = modifier,
-            onOpenSettings = onOpenAiSettings,
-        )
+        ReaderPanel.Chat -> {
+            ChatPanel(
+                controller = chatController,
+                initialDraft = quoteForChat,
+                onDraftConsumed = onQuoteConsumed,
+                onExport = { file -> saveFile?.invoke(file.name, file.mimeType, file.bytes) },
+                modifier = modifier,
+                onOpenSettings = onOpenAiSettings,
+            )
+        }
         ReaderPanel.Player -> ReadAloudPlayer(
             status = ttsController?.status ?: com.agentreader.mobile.tts.ReadAloudStatus(),
             title = doc.meta.displayTitle(),

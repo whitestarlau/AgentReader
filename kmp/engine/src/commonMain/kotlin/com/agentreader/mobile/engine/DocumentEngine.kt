@@ -176,11 +176,23 @@ class LoadedDocument internal constructor(
      * KitePDF 0.14.0 leaves [KiteOutlineItem.title] empty for some PDFs (UTF-16 bookmark
      * strings it does not decode). Rather than show blank rows, such entries borrow the first
      * text line of their target page.
+     *
+     * That fallback extracts the text of *every* untitled entry's page — a 296-chapter EPUB costs 296
+     * extractions — so the result is cached per document and callers must ask for it off the main
+     * thread (`TocPanel` in `:ui` does that and shows a spinner meanwhile). It used to be recomputed
+     * inline by any panel that happened to sit next to the outline, which put the whole TOC build on
+     * the frame of a tap — on a big book, that is seconds of frozen UI.
      */
-    fun outline(): List<OutlineEntry> =
-        buildList { flatten(kite.outline, 0, this) }.map { entry ->
+    fun outline(): List<OutlineEntry> {
+        outlineCache?.let { return it }
+        val computed = buildList { flatten(kite.outline, 0, this) }.map { entry ->
             if (entry.title.isNotBlank()) entry else entry.copy(title = fallbackTitle(entry))
         }
+        outlineCache = computed
+        return computed
+    }
+
+    private var outlineCache: List<OutlineEntry>? = null
 
     private fun fallbackTitle(entry: OutlineEntry): String {
         val location = when {

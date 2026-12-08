@@ -544,42 +544,44 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 
 ### 对话面板「点了要等一下才弹出」（2026-12-08）
 
-现象：手机上第一次点阅读页底部的「对话」，页面会先停一下，然后面板才弹出来；第二次之后就快了。
+现象：手机上点阅读页底部的「对话」，页面先停一下，面板才弹出来；第二次之后就快了。
 
-查到的一次性开销有三层，都不是网络：
+**先说错的那一版**：第一次只当成「面板内容组合太贵」，把会话数据挪到后台读、给面板加了加载态。
+数据确实该挪（见下），但真机拉代码后问题照旧 —— 因为卡顿根本不在面板内容里。后在本机 Android
+模拟器（Pixel 3a，API 32，单核 + swiftshader）上逐帧打点，才测出两笔真正的开销：
 
-| 层 | 事实 | 证据 |
+| 落点（临时 `println` 打点，tap = 0 ms） | 耗时 | 说明 |
 | --- | --- | --- |
-| 首帧构图 | 手机面板是 Material3 `ModalBottomSheet`。它要先测量内容才能开始滑入，所以面板首帧里组合的东西全部算在「点了没动静」那段时间里：对话栏的第一帧要组合几十个节点，并把可见的气泡排版（中文字形/段落缓存是冷的）。第二次打开这些类、字体、Skia 段落缓存都热了，所以只有第一次明显 | 断点：`ChatPanel` 首次组合到 `ModalBottomSheet` 首帧 |
-| 会话数据在主线程读 | `ChatController` 在阅读页组合时就构造，`ConversationStore.list/turns` 当场读 `conversations.json` + `chats/*.jsonl`、逐行反序列化、折叠工具回合；没对话的书还会顺手写一条「默认对话」。真实书库里最大的一份对话是 **332 KB / 4 回合** | 临时基准（JVM）：332 KB 转录读取+折叠 6.5 ms，117 KB 的 5 ms，首次 `store.list` 冷启动 19.7 ms；手机约 3–5 倍 |
-| Markdown 每次重组都重新解析 | `MarkdownText` 在组合里直接 `parseMarkdown`；流式气泡每来一个 token、列表每滚一下都会重跑 | 同一基准：一条 756 字回答 0.28 ms，一整个 6 回合对话 27.6 ms |
+| `tap` → `sheet-composed` | **+54 ms** | Material3 `ModalBottomSheet` 在 Android 上是**另一个 window**：先建窗口，面板内容才开始组合 |
+| `sheet-composed` → `sheet-first-draw` | **+138 ms**（合计 +192 ms） | 新窗口的首帧遍历 + 面板测量，之后才轮到 sheet 的 show 动画。用户看到的就是「一下之后突然弹出来」 |
+| `doc.outline()` | **30 s 未返回** | 真凶。`ReaderPanelBody` 的实参里写着 `currentOutlineIndex(entries = doc.outline(), …)`，于是**任何**面板（包括从不用目录的对话）都会在点击那一帧同步构建整本目录：`flatten` 对每条 outline 条目 `kite.locate()`，标题为空的条目还要抽一页正文当标题。这本 296 章的 EPUB 有 296 次抽取 —— 模拟器上 30 秒都没算完，真机上就是几秒级假死，且只在"这一本书第一次打开面板"时最明显（之后 KitePDF 的页文本缓存热了） |
 
-做法：
+改法：
 
 | 部分 | 改法 |
 | --- | --- |
-| 面板先出、内容后到 | 新增 `PanelContentWhenReady`（`ReaderScreen.kt`）：手机上对话栏第一帧只画 `ChatLoading()`（转圈 + 「正在打开对话…」），`withFrameNanos` 之后才组合真正的面板，于是 sheet 立即滑入，转录在已经可见的面板里补上 |
-| 数据全部离开主线程 | `ChatController` 改成 `load()` 起步：`indexLoading`/`transcriptLoading`/`switching` 三个状态 + 统一的 `loading`，`store.list`/`turns`/`create`/`rename`/`delete`/`append` 全走 `Dispatchers.Default`，`Mutex` 串行化读改写；面板用 `ChatLoading()` 表示「还没读到」 |
-| 预取 | `ChatController` 仍在开书时构造，但只是**启动**后台加载；等用户点开面板时转录通常已经在内存里，加载态一闪而过甚至看不到 |
-| 发送不再阻塞那一帧 | `send()` 先把用户气泡放上去（`streaming=true`），落盘、自动命名、历史折叠、当前页文字抽取（PDF 要抽页）都在协程里；落盘用 `NonCancellable`，中途点「停止」也不会丢已经收到的回答 |
-| 缓存 | `MarkdownText` 用 `remember(text)`；工作日志的摘要/正则预览也按 item 缓存；`@` 候选改用后台预读的标注缓存（原来每次按键都读 `annotations.json`）|
-| 排队 | 加载中、或正在「新建/删除对话」时发的问题进 `queuedQuestion`，就绪后再发，不会写进正要离开的那个对话 |
+| 目录不再跟着任何面板一起算 | `ReaderPanelBody` 去掉 `currentOutlineIndex` 形参；新增 `TocPanel`：只在**目录**面板里、用 `Dispatchers.Default` 算，算完再画，期间显示转圈。三个调用点（手机 / 平板 / 桌面左栏）不再传 `doc.outline()` |
+| `outline()` 按文档缓存 | `LoadedDocument.outline()` 结果存进 `outlineCache`，一本只算一次；注释写清楚"必须在后台调用" |
+| 手机面板不再开新窗口 | `PhonePanel`：同一个窗口里画的 sheet（圆角 + scrim + 标题栏拖动 + 下滑关闭），首帧就可见；去掉 `ModalBottomSheet` / `rememberModalBottomSheetState` |
+| 面板内容仍然分段到 | 保留 `PanelContentWhenReady`（手机对话栏第一帧只画加载态）和上一版的异步加载：数据在开书时后台预读，面板出现时通常已经好了 |
 
-验证（本机）：`./run.sh test` 五个模块 **253 项全绿**；`:ui:compileAndroidMain` 通过。
+同一台模拟器、同一本书、改动前后：
 
-加载态长这样（手机面板第一帧，为了让这张图能截到，转录读取被临时延到 6 秒）：
+| 指标 | 改前 | 改后 |
+| --- | --- | --- |
+| tap → 面板出现在屏幕上 | **+192 ms**（且这本 EPUB 因为 `outline()` 卡住，30 s 都没出现） | **+28 ms** |
+| tap → 对话内容接上 | 同上，卡在 outline | +72 ms（数据已预读） |
+| 目录面板 | 点击时整屏卡死，算完才画 | 立刻弹出 + 转圈，后台算完再列出来 |
 
-![对话面板的加载态](images/screenshot-chat-loading.png)
+![手机上的对话面板：tap 后 28 ms 就在屏幕上，内容是加载态](images/screenshot-chat-loading.png)
 
-临时截图 harness（离线渲染同一份书库）：
+验证：模拟器实测（取自临时打点，见上表）；`./run.sh test` 五模块 **253 项全绿**；`:ui:compileAndroidMain`、
+`:app-android:assembleDebug` 通过；桌面 `--device phone/tablet --panel chat` 渲染与 `--panel toc` 渲染正常
+（目录高亮当前章）；真机确认方式：`cd kmp && ./run.sh android`，打开一本书点「对话」——面板应立即出现，
+内容（或转圈）随后补上。
 
-| 检查 | 结果 |
-| --- | --- |
-| 手机 `--device phone --panel chat` | ✅ 面板、标题行、转录、输入行都在（渲染与改动前逐字节一致，因为最终帧本来就是加载完之后） |
-| 人为把转录读取延到 6 s | ✅ 第一帧就是 sheet + 转圈 + 「正在打开对话…」，不是空白也不是冻结 |
-| 平板 `--device tablet --panel chat` | ✅ 停靠栏照旧 |
-| 临时 harness：`ChatController` 构造 | ✅ 构造后 `loading=true`（构造线程上 0 次磁盘 IO），读完后 `loading` 变 false；`select()` 0.6 ms 返回、117 KB 转录 5 ms 到位 |
-| 临时 harness：接 `tools/mock-llm.py` 发一句 | ✅ `send()` 0.5 ms 返回并立即显示气泡，160 ms 内流式答完；`chats/*.jsonl` 落 2 行（user + assistant），assistant 行带 `read_page` 工具轨迹 —— 工具循环未受影响 |
+遗留（另开一项，不在本次范围）：这本 296 章的 EPUB 目录首次构建要几十秒，根源是 `outline()` 对每一条
+无标题条目抽一次页文本。可以给 outline 做磁盘缓存，或对 EPUB 用章节锚点而不是页首行兜底。
 
 ## 7. 下一步（按计划）
 
