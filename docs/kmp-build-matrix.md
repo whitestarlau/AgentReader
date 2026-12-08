@@ -583,6 +583,73 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 遗留（另开一项，不在本次范围）：这本 296 章的 EPUB 目录首次构建要几十秒，根源是 `outline()` 对每一条
 无标题条目抽一次页文本。可以给 outline 做磁盘缓存，或对 EPUB 用章节锚点而不是页首行兜底。
 
+### 系统返回：设置二级页不再直接退出应用（2026-12-08）
+
+现象：Android 上进入 设置 → 显示 / 朗读 / AI 对话 / 云同步 / 本机书库 / 关于，按系统返回键**直接退出应用**；
+同一页面在桌面和平板上点左上角「‹ 返回设置」是正常的。
+
+真相：返回键只在 Android 宿主里处理，而且只测一件事——「有没有打开文档」。二级页的状态藏在
+`SettingsScreen` 自己的 `remember` 里，宿主根本看不见；`state.opened` 为空时 `BackHandler(enabled = …)`
+没有生效，系统就直接 finish 掉 Activity。也就是说，二级页在导航栈里从来不存在，返回键自然不认它。
+
+改法：
+
+| 部分 | 改法 |
+| --- | --- |
+| 二级页状态上提 | 新增 `AppNavigation`（`:ui` commonMain）：`tab` + `settingsPage` 两级，`back()` 一次退一层。`SettingsScreen` 改成受控（`page` / `onPageChange`），不再自己 `remember` 当前页 |
+| 返回链集中到 commonMain | `AgentReaderApp` 里新增 `SystemBackHandler`：⌘K 面板 → 阅读器（面板/对话 → 文档）→ 设置二级页 → 回到书架 tab → 交还系统。`MainActivity` 里那条只认文档的 `BackHandler` 删掉 |
+| 一条 `BackHandler` 走三端 | 显式依赖 `org.jetbrains.compose.ui:ui-backhandler`（`compose.ui` 只在 metadata 里引用它，平台 classpath 拿不到，必须自己声明）。Android 上它就是 `activity-compose` 的 `BackHandler`（走 `OnBackPressedDispatcher`，targetSdk 36 的预测性返回同样生效）；iOS 是边缘滑动；桌面是 Esc，而桌面窗口的 `onPreviewKeyEvent` 先截走 Esc，行为不变 |
+| 顺手修掉的状态残留 | 以前「去设置」把初值写成 `"Ai"` 后不再复位，之后每次进设置都直接落到 AI 页；现在切 tab 会回到设置首页 |
+
+验证：`ui/src/jvmTest/…/AppNavigationTest.kt` 7 项（二级页先关、再回书架 tab、书架 tab 才交还系统、重进 tab 回首页、
+深链名解析大小写不敏感）；`./run.sh test` 五模块 260 项全绿；`:ui:compileAndroidMain`、`:app-android:assembleDebug`、
+`:app-desktop:compileKotlin`、`:ui:compileKotlinIosSimulatorArm64` 均通过；桌面
+`--device phone --tab settings --settings sync` 渲染确认二级页照旧（返回条 + 底部 tab 都在）。
+真机确认方式：`cd kmp && ./run.sh android`，进 设置 → 云同步 按返回 → 回到设置列表；再按一次 → 回到书架；
+再按一次才退出应用。
+
+### 沉浸式状态栏：黑边与看不清的图标（2026-12-08）
+
+现象：Android 上状态栏和底部手势条是**两条黑边**，切不到浅色界面的颜色里；换成 夜间 之后颜色对上了，
+但图标颜色仍然只看系统深浅色，跟 App 自己的 白纸 / 护眼 / 夜间 无关。
+
+真相是两件事叠在一起：
+
+1. **背景没铺到状态栏底下。** 原来是
+   `Surface(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars), color = …)`。
+   Material3 的 `Surface` 是在**传入的 Modifier 之后**才画背景的，内边距又写在这个 Modifier 里，于是背景只铺到
+   内边距以内，状态栏那一条没人画，露出窗口自己的 `windowBackground`。截图量到的就是 `(30,30,30)`。
+2. **图标从来没人管。** 主题里没有 `windowLightStatusBar`，父主题又是暗色的 `Theme.Material`，图标永远是白的。
+   窗口一旦被系统强制 edge-to-edge（targetSdk ≥ 35 在 Android 15+ 是强制的；这台手机是 Android 17 / API 37），
+   白图标就压在 App 自己画的浅色背景上——换了 夜间 才看得见。
+
+改法：
+
+| 部分 | 改法 |
+| --- | --- |
+| 背景铺满整窗 | `Surface` 只留 `fillMaxSize()`，内边距挪进里面那层 `Box`：先把背景画满整窗，再让内容避开系统栏 |
+| 主动 edge-to-edge | `MainActivity.onCreate` 调 `enableEdgeToEdge()`；Android 15+ 本来也强制，显式调用让 Android 10–14 表现一致，而不是继续显示一条着色栏。三键导航另把 `isNavigationBarContrastEnforced` 关掉，免得系统再压一层灰纱 |
+| 图标跟着主题走 | 新增 `expect fun ArSystemBarStyle(dark: Boolean)`（`:ui` commonMain），由 `AgentReaderTheme` 按当前主题调用；Android actual 用 `WindowCompat.getInsetsController(...)` 在每次重组时把 `isAppearanceLightStatusBars` / `isAppearanceLightNavigationBars` 设成 `!dark`，所以 显示 → 夜间 一切换图标立即反色，不用重启。桌面与 iOS 是 no-op（那边没有这套栏） |
+| 键盘一起收进内边距 | 根部改成 `WindowInsets.systemBars.union(WindowInsets.ime)`：edge-to-edge 之后 `adjustResize` 在 Android 11+ 不再缩窗口，不补这一步，聚焦的输入框会躲到键盘底下（iPad/桌面没有这个 inset，行为不变） |
+| 启动窗口 | `styles.xml`：`windowBackground` 改成 `#F7F5F1`，状态栏 / 导航栏透明，`windowLightStatusBar` 与 `windowLightNavigationBar` 为 true，首帧不再闪深色 |
+
+验证（本机 API 32 模拟器，同一份 debug APK，改前 / 改后）：
+
+| 位置 | 改前 | 改后 |
+| --- | --- | --- |
+| 状态栏底色 | `(30,30,30)` 黑条 | `(247,245,241)`，与页面同色 |
+| 底部手势条底色 | `(30,30,30)` 黑条 | `(247,245,241)` |
+| 状态栏图标 | 白色 | 深色；切到 夜间 后随主题变白（第三张图） |
+| 设置 → AI 对话 聚焦「接口地址」 | — | 整页缩到键盘之上，输入框与底部 tab 都在可见区 |
+
+![改前：状态栏和底部是两条黑边](images/screenshot-status-before.png)
+![改后：背景铺到状态栏与手势条，图标转深色](images/screenshot-status-after.png)
+![夜间主题：图标随主题转白，不再是系统默认色](images/screenshot-status-night.png)
+
+`./run.sh test` 五模块 260 项全绿；`:app-android:assembleDebug`、`:app-desktop:compileKotlin`、
+`:ui:compileKotlinIosSimulatorArm64` 通过。真机（Android 17 / API 37）确认方式：`cd kmp && ./run.sh android`，
+书架顶部与底部都应是纸色而不是黑边，设置 → 显示 → 夜间 后图标转白。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

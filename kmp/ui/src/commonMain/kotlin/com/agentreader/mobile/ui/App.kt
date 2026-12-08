@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -114,20 +118,31 @@ fun AgentReaderApp(
     var appearance by remember {
         mutableStateOf(appearanceSettings?.let { ReaderAppearancePreference.read(it) } ?: ReaderAppearance())
     }
-    var tab by remember {
-        mutableStateOf(
-            initialTab?.let { name -> AppTab.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
-                ?: AppTab.Shelf,
+    // The shell's back stack lives here rather than inside SettingsScreen: the system back gesture
+    // has to be able to walk out of a settings subpage (see [AppNavigation]).
+    val navigation = remember(initialTab, initialSettingsPage) {
+        AppNavigation(
+            initialTab = appTabByName(initialTab),
+            initialSettingsPage = SettingsPage.byName(initialSettingsPage),
         )
     }
-    // Which settings page to open next; the chat panel's "去设置" shortcut sets it to Ai.
-    var settingsInitialPage by remember { mutableStateOf(initialSettingsPage) }
+    val tab = navigation.tab
+    // The chat panel's "去设置" shortcut: close the document and land on the AI page.
     val openAiSettings: () -> Unit = {
-        settingsInitialPage = "Ai"
         state.backToShelf()
-        tab = AppTab.Settings
+        navigation.selectTab(AppTab.Settings)
+        navigation.openSettingsPage(SettingsPage.Ai)
     }
     var pending by remember { mutableStateOf<PendingReader?>(null) }
+
+    SystemBackHandler(
+        paletteOpen = appCommands?.paletteOpen == true,
+        docOpen = state.opened != null,
+        commands = commands,
+        state = state,
+        navigation = navigation,
+        onClosePalette = { appCommands?.closePalette() },
+    )
 
     LaunchedEffect(appearanceSettings) {
         if (appearanceSettings != null) {
@@ -154,14 +169,26 @@ fun AgentReaderApp(
     AgentReaderTheme(appearance.theme) {
         ArWindowSize(devicePolicy) {
             Surface(
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars),
+                // The background is painted before the insets are taken out, so it reaches behind
+                // the status and navigation bars: that is what "edge to edge" looks like here. It
+                // used to be the other way round, which left the window's own #1E1E1E showing as a
+                // black strip above a light shelf.
+                modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
             ) {
                 LaunchedEffect(state, syncController) {
                     state.downloader = syncController?.let { controller -> { id -> controller.downloadOriginal(id) } }
                 }
 
-                Box(Modifier.fillMaxSize()) {
+                Box(
+                    // Content keeps clear of the bars — and of the keyboard. The union matters on
+                    // Android 11+: with the window drawing behind the IME, `adjustResize` no longer
+                    // shrinks the window, so the app has to inset itself or a focused field ends up
+                    // under the keyboard.
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.ime)),
+                ) {
                     val doc = state.opened
                     if (doc != null) {
                         ReaderScreen(
@@ -197,8 +224,8 @@ fun AgentReaderApp(
                     } else {
                         AppShell(
                             tab = tab,
-                            onTab = {
-                                tab = it
+                            onTab = { next ->
+                                navigation.selectTab(next)
                                 pending = null
                             },
                             onPickFile = onPickFile,
@@ -241,13 +268,14 @@ fun AgentReaderApp(
                                     systemVoice = readAloudSystemVoice,
                                     onLibraryChanged = {
                                         state.refresh()
-                                        tab = AppTab.Shelf
+                                        navigation.selectTab(AppTab.Shelf)
                                     },
                                     dataDirectory = dataDirectory,
                                     onChangeDataDirectory = onChangeDataDirectory,
                                     onResetDataDirectory = onResetDataDirectory,
                                     onRevealDataDirectory = onRevealDataDirectory,
-                                    initialPage = settingsInitialPage,
+                                    page = navigation.settingsPage,
+                                    onPageChange = navigation::openSettingsPage,
                                 )
                             }
                         }
@@ -263,7 +291,7 @@ fun AgentReaderApp(
                             entries = paletteEntries(
                                 state = state,
                                 tab = tab,
-                                onTab = { next -> tab = next },
+                                onTab = navigation::selectTab,
                                 onPickFile = onPickFile,
                                 onTheme = {
                                     val themes = ReaderAppearanceTheme.entries
@@ -288,6 +316,35 @@ fun AgentReaderApp(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * System back, innermost screen first: the ⌘K palette, then the reader (open sheet or chat, then
+ * the document itself), then the shell (settings subpage, then the shelf tab). When none of those
+ * is on screen the handler is disabled, so the OS finishes the activity — which is what a phone
+ * expects when the shelf is the top screen.
+ *
+ * The Android host used to do this alone with a single "is a document open?" test. A settings
+ * subpage therefore had nothing to close, back finished the activity, and 设置 → 云同步 looked like
+ * it quit the app. Keeping the chain next to the state it walks through fixes that on every host.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SystemBackHandler(
+    paletteOpen: Boolean,
+    docOpen: Boolean,
+    commands: ReaderCommands?,
+    state: ReaderAppState,
+    navigation: AppNavigation,
+    onClosePalette: () -> Unit,
+) {
+    BackHandler(enabled = paletteOpen || docOpen || navigation.canGoBack) {
+        when {
+            paletteOpen -> onClosePalette()
+            docOpen -> if (commands?.hasOverlay == true) commands.escape() else state.backToShelf()
+            else -> navigation.back()
         }
     }
 }

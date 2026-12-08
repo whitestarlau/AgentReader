@@ -46,8 +46,15 @@ import androidx.compose.ui.unit.dp
 import com.agentreader.mobile.sync.SettingsFile
 import kotlinx.coroutines.launch
 
-private enum class SettingsPage {
-    Root, Appearance, Ai, Sync, ReadAloud, Library, About
+enum class SettingsPage {
+    Root, Appearance, Ai, Sync, ReadAloud, Library, About;
+
+    companion object {
+        /** Deep-link / screenshot entry ("appearance", "ai"…); an unknown name opens the list. */
+        fun byName(name: String?): SettingsPage =
+            name?.let { wanted -> entries.firstOrNull { it.name.equals(wanted, ignoreCase = true) } }
+                ?: Root
+    }
 }
 
 /**
@@ -71,20 +78,16 @@ fun SettingsScreen(
     onChangeDataDirectory: (() -> Unit)? = null,
     onResetDataDirectory: (() -> Unit)? = null,
     onRevealDataDirectory: (() -> Unit)? = null,
-    /** Screenshot / deep-link entry: "appearance", "ai", "sync", "tsr"… invalid values open the root. */
-    initialPage: String? = null,
+    /**
+     * The subpage on screen. The caller owns it ([AppNavigation]) so the system back gesture can
+     * close it: a page that only the in-app "‹ 返回设置" bar could leave felt like a trap.
+     */
+    page: SettingsPage = SettingsPage.Root,
+    onPageChange: (SettingsPage) -> Unit = {},
 ) {
-    var page by remember {
-        mutableStateOf(
-            initialPage?.let { name ->
-                SettingsPage.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            } ?: SettingsPage.Root,
-        )
-    }
-
     if (page != SettingsPage.Root) {
         Column(modifier.fillMaxSize()) {
-            SettingsBackBar(title(page), onBack = { page = SettingsPage.Root })
+            SettingsBackBar(title(page), onBack = { onPageChange(SettingsPage.Root) })
             Box(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter,
@@ -169,14 +172,14 @@ fun SettingsScreen(
                 icon = ArIcon.Type,
                 title = "显示",
                 subtitle = "${appearance.theme.label} · 字号 ${(appearance.fontScale * 100).toInt()}%",
-                onClick = { page = SettingsPage.Appearance },
+                onClick = { onPageChange(SettingsPage.Appearance) },
             )
             SettingsRowDivider()
             ArSettingRow(
                 icon = ArIcon.Headphones,
                 title = "朗读",
                 subtitle = "本机语音、Edge、OpenAI 接口与引擎策略",
-                onClick = { page = SettingsPage.ReadAloud },
+                onClick = { onPageChange(SettingsPage.ReadAloud) },
             )
         }
 
@@ -188,7 +191,7 @@ fun SettingsScreen(
                     if (it.baseUrl.isBlank()) "尚未配置接口" else "${it.model} · ${if (it.api == "anthropic") "Anthropic" else "OpenAI 兼容"}"
                 } ?: "这个宿主没有接入 AI 设置",
                 iconTint = LocalArColors.current.ai,
-                onClick = { page = SettingsPage.Ai },
+                onClick = { onPageChange(SettingsPage.Ai) },
             )
             SettingsRowDivider()
             ArSettingRow(
@@ -198,7 +201,7 @@ fun SettingsScreen(
                     val config = it.config()
                     if (config.endpoint.isBlank()) "尚未连接 WebDAV" else config.endpoint
                 } ?: "这个宿主没有接入同步",
-                onClick = { page = SettingsPage.Sync },
+                onClick = { onPageChange(SettingsPage.Sync) },
                 trailing = {
                     ArIconGlyph(ArIcon.ChevronRight, Modifier.size(16.dp), LocalArColors.current.textFaint)
                 },
@@ -211,14 +214,14 @@ fun SettingsScreen(
                 title = "本机书库",
                 // The path is the answer to "where are my books?" — show it here, not one level down.
                 subtitle = dataDirectory?.path ?: "标注、进度与对话都在书库里",
-                onClick = { page = SettingsPage.Library },
+                onClick = { onPageChange(SettingsPage.Library) },
             )
             SettingsRowDivider()
             ArSettingRow(
                 icon = ArIcon.Info,
                 title = "关于 AgentReader",
                 subtitle = "版本 $APP_VERSION",
-                onClick = { page = SettingsPage.About },
+                onClick = { onPageChange(SettingsPage.About) },
             )
         }
 

@@ -71,7 +71,15 @@ kotlin {
             api(compose.ui)
             // KiteDocLayout / KiteBookmark appear in the composables' public signatures.
             api(libs.kitepdf.compose.viewer)
+            // One BackHandler for all three hosts; see AppNavigation.
+            implementation(libs.compose.ui.backhandler)
             implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            // ui-backhandler's Android artifact still asks for activity-compose 1.8.0, whose
+            // OnBackPressedDispatcher the back handler registers on. The host already ships 1.13.0,
+            // so name the same version here instead of carrying a stale second copy.
+            implementation(libs.androidx.activity.compose)
         }
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)

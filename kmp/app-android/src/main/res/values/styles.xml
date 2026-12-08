@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.AgentReader" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#1E1E1E</item>
-        <item name="android:statusBarColor">#1E1E1E</item>
-        <item name="android:navigationBarColor">#1E1E1E</item>
+        <!-- The launch window: the same paper colour the Compose theme opens with, and dark bar
+             icons to match. MainActivity turns edge to edge on in onCreate, so the status and
+             navigation bars sit on this background until Compose draws its own. -->
+        <item name="android:windowBackground">#F7F5F1</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

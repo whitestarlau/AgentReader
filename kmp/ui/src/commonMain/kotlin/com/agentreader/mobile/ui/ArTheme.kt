@@ -266,6 +266,8 @@ fun AgentReaderTheme(
         ReaderAppearanceTheme.Sepia -> SepiaArColors
         ReaderAppearanceTheme.Dark -> DarkArColors
     }
+    // The app draws behind the system bars, so their icons have to follow the theme they sit on.
+    ArSystemBarStyle(dark = colors.isDark)
     CompositionLocalProvider(LocalArColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = ArTypography, shapes = ArShapes, content = content)
     }

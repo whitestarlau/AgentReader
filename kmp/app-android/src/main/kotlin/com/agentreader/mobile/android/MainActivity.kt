@@ -6,9 +6,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +34,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edge to edge on every supported Android version: the Compose surface paints behind the
+        // status and navigation bars. Android 15+ forces this for targetSdk 35+ anyway; asking for it
+        // explicitly keeps Android 10–14 looking the same instead of tinting the bars dark.
+        enableEdgeToEdge()
+        // Three-button navigation: without this the system paints a translucent scrim over the
+        // navigation bar, which is the grey band edge-to-edge is supposed to remove. The icons are
+        // switched to dark by ArSystemBarStyle, so the contrast is still there without the scrim.
+        window.isNavigationBarContrastEnforced = false
         incoming = incomingDocument(intent)
 
         // Same on-disk library shape as the desktop app, rooted in the app's private files dir.
@@ -125,10 +133,8 @@ class MainActivity : ComponentActivity() {
                 importFromUri(context, uri, state)
             }
             val commands = remember { com.agentreader.mobile.ui.ReaderCommands() }
-            // System back: close the top-most sheet/chat, otherwise go back to the shelf.
-            BackHandler(enabled = state.opened != null) {
-                if (commands.hasOverlay) commands.escape() else state.backToShelf()
-            }
+            // System back is handled in common code (AgentReaderApp), next to the state it walks
+            // through: the reader's document, the settings subpage, the shelf tab.
             AgentReaderApp(
                 state = state,
                 commands = commands,

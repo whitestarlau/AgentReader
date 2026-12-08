@@ -32,6 +32,10 @@ kitepdf = { module = "io.github.yuroyami:kitepdf", version.ref = "kitepdf" }
 kitepdf-native-renderer = { module = "io.github.yuroyami:kitepdf-native-renderer", version.ref = "kitepdf" }
 kitepdf-compose-viewer = { module = "io.github.yuroyami:kitepdf-compose-viewer", version.ref = "kitepdf" }
 
+# Compose Multiplatform keeps system back (Android) / edge swipe (iOS) / Escape (desktop) in its own
+# module, which `compose.ui` does not export to the platform classpaths — it has to be asked for.
+compose-ui-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "compose" }
+
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-media = { module = "androidx.media:media", version.ref = "androidxMedia" }
 
