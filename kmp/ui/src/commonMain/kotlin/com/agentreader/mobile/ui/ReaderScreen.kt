@@ -100,6 +100,15 @@ import kotlin.math.min
  */
 private const val REFLOW_SETTLE_MS = 350L
 
+/**
+ * How long the floating title bar and tool bar stay up before they get out of the way.
+ *
+ * They are drawn on top of the page, and the page is now typeset into the whole reading area, so a
+ * bar that stays put covers the first and last line for as long as the book is open. Any page turn
+ * restarts the countdown, so they do stay while someone is actually using them.
+ */
+private const val CHROME_IDLE_MS = 4000L
+
 /** The panel that may be docked on a tablet or shown as a bottom sheet on a phone. */
 enum class ReaderPanel { None, Toc, Search, Annotations, Display, Chat, Player }
 
@@ -224,6 +233,18 @@ fun ReaderScreen(
     }
     LaunchedEffect(commands, panel, rectMode) {
         commands?.reportOverlay(panel != ReaderPanel.None || rectMode)
+    }
+
+    // 手机 / 平板的标题栏和底部工具是**浮在页面上**的：页现在按整个阅读区排版，字会一直顶到上下两端，
+    // 所以这两条一旦常驻，第一行和最后一行就永远被压在下面。它们必须自己退场 —— 停手 CHROME_IDLE_MS
+    // 之后收起，碰一下页面再回来；翻页、开面板、拉菜单期间重新计时，正在用的时候不会抢走。
+    LaunchedEffect(barsVisible, panel, menuOpen, rectMode, view.currentPage, width) {
+        if (width == ArWidth.Desktop) return@LaunchedEffect
+        if (!barsVisible) return@LaunchedEffect
+        // A panel, the page menu or rectangle selection owns the screen; the bars stay with them.
+        if (panel != ReaderPanel.None || menuOpen || rectMode) return@LaunchedEffect
+        delay(CHROME_IDLE_MS)
+        barsVisible = false
     }
 
     // Desktop has two side columns; keep them in sync with menu commands and toolbar actions.
