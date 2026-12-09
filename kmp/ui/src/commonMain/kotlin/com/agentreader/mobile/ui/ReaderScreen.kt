@@ -122,9 +122,8 @@ private const val CHROME_TAP_MS = 300L
 /**
  * Two chrome toggles closer together than this are one tap.
  *
- * A tap can be reported twice — `KiteDocView`'s own stray-tap callback and the pointer handler on the
- * page — and two toggles for one finger would cancel each other out, leaving the bars exactly where
- * they were.
+ * A double tap (which the viewer uses for zoom) is two taps by this measure, and flipping the bars
+ * twice would leave them exactly where they were.
  */
 internal const val CHROME_TAP_DEDUPE_MS = 250L
 
@@ -451,8 +450,8 @@ fun ReaderScreen(
      * Shows the bars when they are hidden and hides them when they are up — what a tap on the page
      * does in every other reader.
      *
-     * Two sources report that tap (see the pointer handler on the page), and a finger can reach
-     * both, so each toggle is stamped: a second one within [CHROME_TAP_DEDUPE_MS] is the same tap.
+     * A double tap counts once (see [ChromeTapGate]), so tapping to zoom does not also undo the
+     * toggle the first tap made.
      */
     val tapGate = remember { ChromeTapGate() }
 
@@ -476,11 +475,15 @@ fun ReaderScreen(
                     .padding(bottom = bottomReserve)
                     // After the padding, so this is the size the page is actually drawn in.
                     .onSizeChanged { stageSize = it }
-                    // Tap the page to bring the bars back. The viewer gets first say (selection,
-                    // links, paging), so this watches on the Final pass and acts on what is left:
-                    // a finger that went down and up without moving, quickly. It exists because
-                    // `onTap` below is only wired up by the paged and spread layouts — the
-                    // continuous one never calls it, and the bars would be gone for good there.
+                    // Tap the page to bring the bars back — the only source of that toggle.
+                    //
+                    // The viewer gets first say (selection, links, paging), so this watches on the
+                    // Final pass, where consumption no longer hides anything, and acts on what is
+                    // left: a finger that went down and up without moving, quickly. `KiteDocView`'s
+                    // own `onTap` looks like the right hook, but it reports the tap only after its
+                    // double-tap window (~300 ms), so a tap reached it *and* this handler and the two
+                    // toggles cancelled each other out; it is also never called at all in the
+                    // continuous layout.
                     .pointerInput(rectMode, desktop) {
                         if (rectMode || desktop) return@pointerInput
                         awaitEachGesture {
@@ -503,8 +506,6 @@ fun ReaderScreen(
                             if (!moved && quick) toggleChrome()
                         }
                     },
-                // The viewer's own "this tap hit nothing" callback, for the layouts that have one.
-                onTap = { if (!rectMode && !desktop) toggleChrome() },
                 layout = layout,
                 zoomSpec = KiteZoomSpec(
                     pinchEnabled = true,
