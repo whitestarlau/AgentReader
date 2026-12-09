@@ -1,5 +1,14 @@
 # 进度记录
 
+## 2026-12-09 修复阅读进度：退出后回到更早的位置
+
+- [x] 反馈：在阅读器看到某一页/某一章，退出再进却回到之前的位置
+- [x] 根因 1（EPUB）：`saveProgress()` 把 `KiteBookmark.Flow` 转成 `ReadingState` 时只存了章节和当前排版下的页号，丢掉了 `charOffset`；`reopenBookmark()` 也固定从章节开头恢复。EPUB 没有稳定页码，所以每次重开都退回本章第一页
+- [x] 根因 2：进度只在滚动停止 600ms 后保存。翻一页立刻按返回时，`LaunchedEffect` 随阅读页一起被取消，最后这一页没有落盘
+- [x] 根因 3：KMP 只读 `reading.json`；从桌面版同步来的 EPUB 只有 `reader-chapter.json` / `doc.json.chapter`，没有 `reading.json` 时被当成第 0 章
+- [x] 修复：`ReadingState` 新增 `charOffset` / `fragment`（旧文件缺省为章节开头）；`saveProgress()` 写入真实章内偏移，`reopenBookmark()` 用它恢复；`ReaderScreen` 把实时 `currentBookmark()` 交给 `ReaderAppState`，`backToShelf()` / 重排 / 字号重开前先 flush，页面销毁时再兜底保存一次；`Library.readMeta()` 像 Electron 书架一样把 `reader-chapter.json` 的章节镜像进 `DocMeta`，并在 `reading.json` 与 `doc.json` 之间取更新的那个
+- [x] 单测：`EpubEngineTest` 校验 `charOffset` 写入/读回；`ReaderReflowTest` 覆盖「翻页后立刻退出仍保存章内位置」与「只有桌面版进度文件时从正确章节打开」；KMP 五模块 `./run.sh test` 全部通过
+
 ## 2026-11-17 朗读段落跨页时自动翻页
 
 - [x] 分页 EPUB 读一句跨两页的段落时，句子里后半段在下一页，播放器没有新的 segment 边界，所以不会翻页。现在构建朗读文本时按页面列宽找出页边界（两端各采样 Range），把边界作为强制断句传给 `splitSentences`；跨页段落被切成两段，读到后半段时 `revealReadRange` 会翻到对应页

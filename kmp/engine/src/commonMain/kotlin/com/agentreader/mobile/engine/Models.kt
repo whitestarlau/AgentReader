@@ -103,6 +103,16 @@ data class ReadingState(
     val pageInChapter: Int = 0,
     /** 1-based global page; null until the document has been laid out far enough to know. */
     val page: Int? = null,
+    /**
+     * EPUB only: how far into [chapter] the reader is, in characters of reading order.
+     *
+     * A reflowable book has no stable page number, so this is the only thing that brings the
+     * reader back to the same words after reopening (or after a reflow/font change). Older
+     * `reading.json` files do not have it; they resume at the chapter start as before.
+     */
+    val charOffset: Int = 0,
+    /** EPUB only: the element id the position came from (a TOC/link anchor), when known. */
+    val fragment: String? = null,
     val offsetPx: Int = 0,
     val updatedAt: Long = 0,
 )

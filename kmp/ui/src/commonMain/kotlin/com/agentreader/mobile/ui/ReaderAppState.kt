@@ -57,6 +57,15 @@ class ReaderAppState(
     /** A bookmark to restore the next time [id] is opened; set by [reflow], read once by the reader. */
     private var restoreAt: Pair<String, KiteBookmark>? = null
 
+    /**
+     * The reader's live position, installed by [ReaderScreen] while it is on screen.
+     *
+     * Saving only when a scroll settles loses the last page when the reader presses back within
+     * the debounce window. [backToShelf] therefore asks the view for its bookmark *before* the
+     * document is closed; the same path flushes a reflow and a typography reopen.
+     */
+    private var positionSource: Pair<LoadedDocument, () -> KiteBookmark>? = null
+
     /** Serialises [reflow]; see the comment there for why two at once is a leak. */
     private val reflowLock = Mutex()
 
@@ -92,6 +101,24 @@ class ReaderAppState(
 
     fun refresh() {
         docs = engine.list()
+    }
+
+    /** Lets [backToShelf]/[reopen]/[reflow] read the live position from the mounted reader. */
+    internal fun attachPositionSource(doc: LoadedDocument, source: () -> KiteBookmark) {
+        positionSource = doc to source
+    }
+
+    internal fun detachPositionSource(doc: LoadedDocument) {
+        if (positionSource?.first === doc) positionSource = null
+    }
+
+    /** Flushes the mounted reader's bookmark to `reading.json` before its document is closed. */
+    private fun saveCurrentPosition() {
+        val source = positionSource ?: return
+        val doc = opened ?: return
+        if (source.first !== doc) return
+        val bookmark = runCatching { source.second() }.getOrNull() ?: return
+        saveProgress(doc, bookmark)
     }
 
     /** Surfaces a problem the host noticed (a failed settings write, say) in the app's banner. */
@@ -164,6 +191,10 @@ class ReaderAppState(
             }
         }
             .onSuccess { doc ->
+                // Opening another book replaces the current one the same way "back" does; do not
+                // lose the page just read while the new document was being parsed.
+                saveCurrentPosition()
+                positionSource = null
                 opened?.close()
                 opened = doc
             }
@@ -179,6 +210,7 @@ class ReaderAppState(
      */
     fun reopen() {
         val current = opened ?: return
+        saveCurrentPosition()
         val id = current.meta.id
         scope.launch {
             busy = true
@@ -219,6 +251,9 @@ class ReaderAppState(
         if (!current.isEpub) return
         val size = ReaderPageSize(width, height)
         if (size == pageSize) return
+        // Keep the position on disk even if the new layout fails or the app goes away while the
+        // replacement document is being parsed.
+        saveCurrentPosition()
         val next = try {
             withContext(Dispatchers.Default) { engine.open(current.meta.id, null, typographyFor(size)) }
         } catch (cancellation: CancellationException) {
@@ -236,6 +271,10 @@ class ReaderAppState(
     }
 
     fun backToShelf() {
+        // Before `close()`: a reader that turned a page and pressed back immediately would
+        // otherwise reopen at the position saved before that page.
+        saveCurrentPosition()
+        positionSource = null
         opened?.close()
         opened = null
         refresh()
@@ -267,6 +306,11 @@ class ReaderAppState(
                     chapter = bookmark.chapter,
                     pageInChapter = location.page,
                     page = doc.kite.pageIndexOf(location)?.plus(1),
+                    // The page number is a property of the current layout; the character offset
+                    // is the actual position inside a reflowable chapter. Without it, reopening
+                    // an EPUB always lands at the start of the chapter.
+                    charOffset = bookmark.charOffset,
+                    fragment = bookmark.fragment,
                     updatedAt = now(),
                 )
             }
@@ -293,13 +337,26 @@ class ReaderAppState(
  */
 data class ReaderPageSize(val width: Double, val height: Double)
 
-/** The bookmark a document should reopen at, from the engine's `reading.json` / `doc.json`. */
+/**
+ * The bookmark a document should reopen at, from the engine's `reading.json` / `doc.json`.
+ *
+ * `reading.json` is the exact local position (chapter + character offset for EPUBs). `doc.json`
+ * is the desktop-compatible summary that sync also carries, so when it is newer — another device
+ * read further, or this device was killed before the engine's own file was written — it wins.
+ */
 fun reopenBookmark(engine: DocumentEngine, meta: DocMeta, isEpub: Boolean): KiteBookmark {
     val reading = engine.library.reading(meta.id)
+    // `reading.json` is only authoritative while it is at least as new as the synced summary.
+    val exact = reading?.takeIf { it.updatedAt >= (meta.positionUpdatedAt ?: 0L) }
     return if (isEpub) {
-        KiteBookmark.Flow(reading?.chapter ?: 0, 0)
+        if (exact != null) {
+            KiteBookmark.Flow(exact.chapter, exact.charOffset, exact.fragment)
+        } else {
+            // `doc.json`/`reader-chapter.json` only carry the 1-based chapter; resume at its start.
+            KiteBookmark.Flow(((meta.chapter ?: 1) - 1).coerceAtLeast(0), 0)
+        }
     } else {
-        val page = (reading?.page ?: meta.lastPage ?: 1).coerceAtLeast(1)
+        val page = (exact?.page ?: meta.lastPage ?: reading?.page ?: 1).coerceAtLeast(1)
         KiteBookmark.Page(page - 1)
     }
 }

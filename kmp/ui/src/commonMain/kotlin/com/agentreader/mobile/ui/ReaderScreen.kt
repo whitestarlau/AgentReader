@@ -175,6 +175,19 @@ fun ReaderScreen(
         state.takeRestoreBookmark(doc.meta.id) ?: reopenBookmark(state.engine, doc.meta, doc.isEpub)
     }
     val view = rememberKiteDocViewState(doc.kite, initial)
+    // The live position, read by ReaderAppState when the reader leaves *before* the debounced
+    // scroll-settle save fires (the common "turn a page, press back" case).
+    DisposableEffect(doc, view) {
+        state.attachPositionSource(doc) { view.currentBookmark() }
+        onDispose {
+            // A composition can also go away without backToShelf (for example when a host swaps
+            // the screen); flush while the document handle is still open.
+            if (state.opened === doc) {
+                runCatching { state.saveProgress(doc, view.currentBookmark()) }
+            }
+            state.detachPositionSource(doc)
+        }
+    }
     val scope = rememberCoroutineScope()
     val annotations = remember(doc.meta.id) {
         mutableStateListOf<Annotation>().apply {

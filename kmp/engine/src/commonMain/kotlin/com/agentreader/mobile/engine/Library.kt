@@ -301,7 +301,17 @@ class Library(
         val meta = readJson(docDir(id) / DOC_JSON)?.let { element ->
             runCatching { json.decodeFromJsonElement(DocMeta.serializer(), element) }.getOrNull()
         } ?: return null
-        return if (meta.id.isEmpty()) meta.copy(id = id) else meta
+        // The desktop app keeps an EPUB's chapter in `reader-chapter.json`, not in `doc.json`.
+        // Mirror its `library:list` behaviour so a synced book opens at the chapter it was read
+        // to, and the shelf shows the same progress as on the machine that saved it.
+        // `reader-chapter.json` is the primary source (the desktop app only writes the chapter
+        // there, and this app writes both files with the same value), so prefer it when present.
+        val storedChapter = (readJson(docDir(id) / READER_CHAPTER_JSON) as? JsonObject)
+            ?.get("chapter")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            ?.takeIf { it > 0 }
+        val chapter = storedChapter ?: meta.chapter
+        val withChapter = if (chapter != null) meta.copy(chapter = chapter) else meta
+        return if (withChapter.id.isEmpty()) withChapter.copy(id = id) else withChapter
     }
 
     private fun readJson(path: Path): JsonElement? {

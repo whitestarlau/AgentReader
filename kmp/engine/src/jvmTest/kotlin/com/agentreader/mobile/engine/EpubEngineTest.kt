@@ -52,12 +52,13 @@ class EpubEngineTest {
 
         library.saveReading(
             id = meta.id,
-            state = ReadingState(chapter = 1, updatedAt = 5L),
+            state = ReadingState(chapter = 1, charOffset = 345, pageInChapter = 2, updatedAt = 5L),
             unit = "chapter",
         )
         val chapterFile = fs.read(library.docDir(meta.id) / "reader-chapter.json") { readUtf8() }
         assertTrue(chapterFile.contains("\"chapter\":2"), chapterFile)
         assertEquals(1, library.reading(meta.id)?.chapter)
+        assertEquals(345, library.reading(meta.id)?.charOffset, "the exact in-chapter position is lost")
         val docJson = fs.read(library.docDir(meta.id) / "doc.json") { readUtf8() }
         assertTrue(docJson.contains("\"unit\":\"chapter\""), docJson)
     }

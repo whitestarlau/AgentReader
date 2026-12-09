@@ -2,6 +2,7 @@ package com.agentreader.mobile.ui
 
 import com.agentreader.mobile.engine.DocumentEngine
 import com.agentreader.mobile.engine.Library
+import com.agentreader.mobile.engine.ReadingState
 import com.agentreader.mobile.engine.systemFileSystem
 import io.github.yuroyami.kitepdf.core.KiteBookmark
 import io.github.yuroyami.kitepdf.core.KiteLocation
@@ -91,6 +92,45 @@ class ReaderReflowTest {
         state.reflow(width = 500.0, height = 800.0, at = KiteBookmark.Flow(0, 40))
         assertEquals(settled, state.opened, "the same page size is already laid out")
         assertNull(state.takeRestoreBookmark(meta.id), "nothing was reopened, so nothing is pending")
+    }
+
+    @Test
+    fun leavingTheReaderSavesTheEpubPositionInsideTheChapter() = runBlocking {
+        val meta = engine.import("resume.epub", buildEpub())
+        val state = ReaderAppState(engine, this)
+
+        state.openNow(meta.id)
+        val doc = state.opened ?: error("the fixture did not open")
+        val bookmark = KiteBookmark.Flow(chapter = 1, charOffset = 120)
+        state.attachPositionSource(doc) { bookmark }
+
+        // Pressing back immediately after a page turn used to lose the position because the
+        // scroll-settle save had not fired yet.
+        state.backToShelf()
+        assertNull(state.opened)
+
+        val saved = engine.library.reading(meta.id)
+        assertEquals(1, saved?.chapter)
+        assertEquals(120, saved?.charOffset, "the in-chapter offset was not persisted")
+
+        val refreshed = engine.library.meta(meta.id) ?: error("metadata disappeared")
+        assertEquals(bookmark, reopenBookmark(engine, refreshed, isEpub = true))
+    }
+
+    @Test
+    fun aDesktopOnlyChapterIsUsedWhenTheEngineHasNoReadingFile() = runBlocking {
+        val meta = engine.import("synced.epub", buildEpub())
+        // A book read in the desktop app has doc.json/reader-chapter.json but no reading.json.
+        engine.library.saveReading(
+            meta.id,
+            ReadingState(chapter = 1, updatedAt = 5L),
+            unit = "chapter",
+        )
+        systemFileSystem().delete(engine.library.docDir(meta.id) / "reading.json", mustExist = false)
+
+        val refreshed = engine.library.meta(meta.id) ?: error("metadata disappeared")
+        assertEquals(2, refreshed.chapter, "reader-chapter.json was not mirrored into the metadata")
+        assertEquals(KiteBookmark.Flow(1, 0), reopenBookmark(engine, refreshed, isEpub = true))
     }
 
     @Test
