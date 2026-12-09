@@ -347,7 +347,35 @@ class DocumentEngine(val library: Library) {
         val fontFamily: io.github.yuroyami.kitepdf.epub.ReaderFontFamily? = null,
         val textColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
         val backgroundColor: io.github.yuroyami.kitepdf.core.render.RgbColor? = null,
+        /**
+         * The sheet a reflowable book is laid out into, in points. Pass the reading area here and
+         * the lines break to its width; leave it null and every book is typeset into KitePDF's
+         * 400 × 640 default, which the viewer can only scale — that is a fixed page, not reflow.
+         */
+        val pageWidth: Double? = null,
+        val pageHeight: Double? = null,
+        /** Margins on all four sides, in points. Null keeps KitePDF's 36 pt. */
+        val margin: Double? = null,
     )
+
+    /**
+     * The same settings KitePDF would have used on its own, except for the fields this app sets.
+     *
+     * The defaults below are KitePDF 0.14.0's own (`EpubSettings`'s no-argument constructor), spelled
+     * out because a partially given setting has to keep them: a caller that only changes the font
+     * size must not silently change the page size as well.
+     */
+    private fun EpubTypography.toEpubSettings(): io.github.yuroyami.kitepdf.epub.EpubSettings =
+        io.github.yuroyami.kitepdf.epub.EpubSettings(
+            pageWidth = pageWidth ?: 400.0,
+            pageHeight = pageHeight ?: 640.0,
+            fontSize = fontSize ?: 12.0,
+            margin = margin ?: 36.0,
+            fontFamily = fontFamily,
+            lineHeightScale = lineHeightScale ?: 1.0,
+            textColor = textColor,
+            backgroundColor = backgroundColor,
+        )
 
     @Throws(DocumentOpenException::class)
     fun open(id: String, password: String? = null): LoadedDocument = open(id, password, null)
@@ -357,31 +385,23 @@ class DocumentEngine(val library: Library) {
         val meta = library.meta(id) ?: throw DocumentOpenException("No such document: $id")
         checkFitsInMemory(meta)
         val bytes = library.readBytes(id) ?: throw DocumentOpenException("Missing original for $id")
+        // The page size is part of the book's layout, not something that can be applied after the
+        // fact without laying every chapter out twice — so it goes in at open time.
+        val settings = typography?.toEpubSettings()
         val kite = try {
             when (KiteDoc.formatOf(bytes)) {
                 KiteDocFormat.Pdf ->
                     if (password == null) PdfDocument.open(bytes) else PdfDocument.open(bytes, password)
-                else -> KiteDoc.open(bytes)
+                else -> if (settings == null) {
+                    KiteDoc.open(bytes)
+                } else {
+                    KiteDoc.open(bytes, password.orEmpty(), settings)
+                }
             }
         } catch (t: Throwable) {
             throw DocumentOpenException("Cannot open ${meta.title}: ${t.message}", t)
         }
-        val formatted = if (kite is EpubDocument && typography != null) {
-            runCatching {
-                kite.withSettings(
-                    kite.settings.copy(
-                        fontSize = typography.fontSize ?: kite.settings.fontSize,
-                        lineHeightScale = typography.lineHeightScale ?: kite.settings.lineHeightScale,
-                        fontFamily = typography.fontFamily ?: kite.settings.fontFamily,
-                        textColor = typography.textColor ?: kite.settings.textColor,
-                        backgroundColor = typography.backgroundColor ?: kite.settings.backgroundColor,
-                    ),
-                )
-            }.getOrDefault(kite)
-        } else {
-            kite
-        }
-        return LoadedDocument(meta, formatted)
+        return LoadedDocument(meta, kite)
     }
 
     /**

@@ -88,5 +88,10 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        // The reader tests drive a real DocumentEngine, whose Library takes an okio.Path; okio is
+        // an engine implementation detail, so only the tests ask for it directly.
+        jvmTest.dependencies {
+            implementation(libs.okio)
+        }
     }
 }

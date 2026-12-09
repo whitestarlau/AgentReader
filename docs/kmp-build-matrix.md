@@ -650,6 +650,72 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 `:ui:compileKotlinIosSimulatorArm64` 通过。真机（Android 17 / API 37）确认方式：`cd kmp && ./run.sh android`，
 书架顶部与底部都应是纸色而不是黑边，设置 → 显示 → 夜间 后图标转白。
 
+### 阅读器：EPUB 重排跟着窗口走（2026-12-09）
+
+现象：Electron 版读 EPUB，正文随窗口宽窄换行；KMP 版不管窗口多大，断行都是同一套 ——
+桌面 1440×900 上正文只占中间约 437 px，两侧大片留白；窗口拉到 1600×1200，同一页的字反而被放大到
+1.67×，「缩放 100%」根本不是 1:1。也就是说：**断行不跟窗口走，字号却跟着窗口走**。
+
+![改前：1440×900 上正文只占中间一条](images/epub-reflow/before-1440x900-fixed-400x640.png)
+
+根因在依赖库的默认值上：`DocumentEngine.open()` 里 EPUB 走 `KiteDoc.open(bytes)`，用的是
+`EpubSettings` 的默认 **400×640 pt** 纸张（`javap` 读合成构造器：400/640/12pt/36pt），
+`KiteDocLayout.Paged(...)` 的 `fit` 又是默认 `KitePageFit.PAGE`（整页装进视口）—— 版式只想缩放，
+排版尺寸在打开那一刻就定死了。查 KitePDF 0.14.0 的签名，重排的入口一直是有的：
+`EpubSettings.pageWidth/pageHeight`、`EpubDocument.withPageSize()`、`KiteDoc.open(bytes, password, settings)`；
+而且 `withSettings` 复用同一份 `ParsedEpub`、分页按章懒算（`pageCountIn` / `prepareChapter`，
+缓存预算 48 MiB），位置与标注锚在字符上（`KiteBookmark.Flow` / `KiteTextRange`，`locate` 命中
+`repaired=false`）。完整调研见 [`docs/research/epub-reflow-2026-12.md`](research/epub-reflow-2026-12.md)。
+
+同一本书只改纸张尺寸，全书总页数（真书实测，字号与页边距不变）：
+
+| 书 | 400×640（改前） | 390×760 | 790×854 | 820×1180 | 1440×800 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 三国志集解（80 章） | 2959 | 2524 | 1024 | 709 | 646 |
+| 资治通鉴（296 章） | 5009 | 4256 | 2176 | 1540 | 1750 |
+| 陈老师课程合集（37 章） | 184 | 156 | 110 | 82 | 110 |
+
+改法：
+
+| 部分 | 改法 |
+| --- | --- |
+| 引擎 | `EpubTypography` 增加 `pageWidth` / `pageHeight` / `margin`；`open()` 把它们作为 `EpubSettings` 一次性交给 `KiteDoc.open(bytes, password, settings)`，不再「先打开再 `withSettings`」（少排一遍全书）。未给的值显式填回 KitePDF 的默认值，只改字号的调用方不会顺手改掉纸张 |
+| 阅读器状态 | `ReaderPageSize` + `state.pageSize`（本会话记住的阅读区）；`reflow(w, h, at)`：带实时书签重开、成功后 `close()` 旧文档（旧文档带着解析结果和 48 MiB 排版缓存，不关就会一路留到下次重排）。`openNow` / `reopen` 也套用已知尺寸与排版设置 —— 顺带修掉「第一次打开的书不吃字号/行距设置」 |
+| 阅读区 | 阅读区 `onSizeChanged` 量尺寸，dp → pt（1:1，12 pt 的字就是 12 sp），双页对开取半宽；去抖 350 ms 再重排，拖动窗口不会每帧重排 |
+| 位置 | 重排前取 `view.currentBookmark()`，重开后由 `takeRestoreBookmark()` 交给新的 view state；`reading.json` 只在其它打开路径（书架、改字号、重启）里用 |
+| 重排后的接管 | 命令总线、进度保存、高亮、朗读这几处 effect 的 key 补上 `view` / `doc.kite`：重排会换掉文档和 view state，旧 key 会让它们继续操纵已关闭的对象 |
+| 页边距 | 按页宽 5.5% 推导并夹在 18–72 pt：固定 36 pt 在手机上占近一成、在桌面上只占百分之几 |
+| 朗读 | 重排前若正在朗读先停止。朗读按字符偏移记住「念到第几句」，重排会重写整页文字，偏移立刻失效 —— 与其让高亮漂移，不如停下让用户重按 |
+
+![改后：1440×900 正文铺满阅读区（约 40 字一行，第 22/80 章）](images/epub-reflow/after-1440x900-reflowed.png)
+![改后：390×844 手机（约 24 字一行，第 23/80 章），字号仍是 12 pt](images/epub-reflow/after-390x844-reflowed.png)
+
+重排本身的代价（JVM，Mac）：`withPageSize` 之后首章立即可排（解析与 CSS 复用，0 ms；冷启动首次解析最差
+179 ms），把 80 章全书排完才要 1.4 s —— 阅读器只需要视口内的那一两章。
+
+验证：`./run.sh test` 五模块 **266 项全绿**（engine 27、ui 67、sync 67、ai 39、tts 66），新增
+`EpubReflowTest`（页面尺寸改分页、文字区间跨重排、`scrolled` 一章一栏）与 `ReaderReflowTest`
+（尺寸真的交到了 `EpubDocument.settings`、书签只交出一次、同尺寸不重排两次）共 6 项；
+`:ui:compileKotlinIosSimulatorArm64`、`:app-android:assembleDebug`、桌面 `--render` 渲染通过。
+
+连续滚动（同一次渲染，正文同样跟着窗口走）：
+
+![改后：连续滚动模式，正文随宽度换行](images/epub-reflow/after-1440x900-continuous.png)
+
+**顺带发现一个既有 bug（不是本次引入）**：EPUB 在「双页对开」下是空白页。用 `git stash` 把本次改动收起后、
+同一本书、同一台机器再渲染一次仍然是空白（PDF 的双页对开正常），所以是 KitePDF 0.14.0
+`KiteDocLayout.Spread` + 可重排文档的问题，与页宽无关。本次没有动它；`reflow` 里「双页取半宽」那一支
+因此也还没被真机验证过。建议下一项就查这个（先看 `KiteDocViewState.items` 在 Spread 下有没有拿到页对象）。
+
+遗留：
+
+- 双页对开对 EPUB 是空白页（见上），先当「暂不可用」，不要因为在 PDF 上能用就以为 EPUB 也行。
+- 出版社把宽度写死在 CSS 里的书不会跟着放宽 —— 三本样书（三国志集解 / 资治通鉴 / 陈老师课程合集）都正常，
+  但要在更多书上再看；必要时 `usePublisherCss = false` 或用 reader 规则覆盖。
+- 真机（Android ARM64 / iOS）的重排耗时还没实测，表里都是 JVM 数字；如果超 200 ms 就把去抖从 350 ms 拉到 500–600 ms。
+- 连续滚动模式仍是分页纸堆叠。要走 `EpubSettings(scrolled = true)` 才能变成 epub.js 那种一条随宽度换行的长栏。
+- 双页对开只做了「每页取半宽」，书脊间隙靠 viewer 自适应缩放，理论上每页会被缩 3–4%。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

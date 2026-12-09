@@ -92,6 +92,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
 
+/**
+ * How long a new reading-area size has to hold before the book is laid out again.
+ *
+ * Dragging a window edge reports a size every frame, and an EPUB reflow re-parses the book and
+ * re-paginates the visible chapter — doing that per frame would make the drag stutter.
+ */
+private const val REFLOW_SETTLE_MS = 350L
+
 /** The panel that may be docked on a tablet or shown as a bottom sheet on a phone. */
 enum class ReaderPanel { None, Toc, Search, Annotations, Display, Chat, Player }
 
@@ -122,7 +130,11 @@ fun ReaderScreen(
     onChatConversationConsumed: () -> Unit = onChatRequestConsumed,
 ) {
     val width = LocalArWidth.current
-    val initial = remember(doc.meta.id) { reopenBookmark(state.engine, doc.meta, doc.isEpub) }
+    // A reflow reopens the same book laid out into a new page and leaves the position here; every
+    // other open (shelf, font change, restart) takes it from `reading.json`.
+    val initial = remember(doc.kite) {
+        state.takeRestoreBookmark(doc.meta.id) ?: reopenBookmark(state.engine, doc.meta, doc.isEpub)
+    }
     val view = rememberKiteDocViewState(doc.kite, initial)
     val scope = rememberCoroutineScope()
     val annotations = remember(doc.meta.id) {
@@ -140,6 +152,8 @@ fun ReaderScreen(
     var barsVisible by remember { mutableStateOf(true) }
     var layout by remember(doc.meta.id) { mutableStateOf(initialLayout) }
     var scrubValue by remember(view.currentPage) { mutableStateOf(view.currentPage.toFloat()) }
+    /** Size of the area the page is drawn in, measured on the stage itself. */
+    var stageSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     // Three columns (280dp left + page + 360dp AI) need about 1180dp; below that the AI column
     // starts closed so the page keeps a readable width — the toolbar can still open it.
     val roomForThreeColumns = LocalArWindowWidth.current >= 1180.dp
@@ -149,7 +163,9 @@ fun ReaderScreen(
         mutableStateOf(roomForThreeColumns)
     }
 
-    val chatController = remember(doc.meta.id) {
+    // Keyed on the document object, not just its id: a reflow replaces the handle, and the chat's
+    // "current page" / quote tools must read from the new one rather than from a closed document.
+    val chatController = remember(doc.meta.id, doc.kite) {
         ChatController(
             library = state.engine.library,
             document = doc,
@@ -169,7 +185,7 @@ fun ReaderScreen(
     }
 
 
-    DisposableEffect(commands, doc.meta.id) {
+    DisposableEffect(commands, doc.meta.id, view) {
         commands?.attach(
             layout = layout.toMode(),
             onPanel = { kind ->
@@ -230,7 +246,7 @@ fun ReaderScreen(
         chatController.selectById(id)
         onChatConversationConsumed()
     }
-    LaunchedEffect(doc.meta.id, pendingAnnotationId) {
+    LaunchedEffect(doc.meta.id, view, pendingAnnotationId) {
         val id = pendingAnnotationId ?: return@LaunchedEffect
         annotations.firstOrNull { it.id == id }?.toLocation(doc)?.let { location ->
             delay(220)
@@ -240,6 +256,28 @@ fun ReaderScreen(
     }
 
     // Read-aloud: one engine, sentence-by-sentence, following the page as it advances.
+
+    /**
+     * Points the read-aloud controller at the document and view on screen.
+     *
+     * A reflow swaps both, and the controller outlives them (its voice and queue settings should
+     * not be rebuilt because a window was resized), so these callbacks are re-attached rather than
+     * captured once at construction.
+     */
+    fun wireReadAloud(controller: com.agentreader.mobile.tts.ReadAloudController) {
+        controller.textProvider = { doc.text(view.currentLocation) }
+        controller.onRequestNextPage = {
+            val before = view.currentPage
+            stepPages(view, 1)
+            delay(700)
+            view.currentPage != before
+        }
+        // The page text carries its printed page number and running head; the voice should not.
+        controller.skipSegment = { segment ->
+            doc.isPageFurniture(view.currentLocation, segment.start, segment.end)
+        }
+    }
+
     val ttsController = remember(doc.meta.id, externalController) {
         val controller = externalController ?: (ttsEngineFactory?.invoke()
             ?.let { listOf(it) + (ttsExtraEngines?.invoke() ?: emptyList()) })?.let { engines ->
@@ -261,17 +299,7 @@ fun ReaderScreen(
             )
         }
         controller?.also {
-            it.textProvider = { doc.text(view.currentLocation) }
-            it.onRequestNextPage = {
-                val before = view.currentPage
-                stepPages(view, 1)
-                delay(700)
-                view.currentPage != before
-            }
-            // The page text carries its printed page number and running head; the voice should not.
-            it.skipSegment = { segment ->
-                doc.isPageFurniture(view.currentLocation, segment.start, segment.end)
-            }
+            wireReadAloud(it)
             ttsSettings?.let { settings -> it.rate = ReadAloudPreference.rate(settings) }
         }
     }
@@ -288,7 +316,12 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(annotations.toList(), ttsController?.status?.index, ttsController?.status?.start) {
+    // A reflow replaced the document; the voice must speak from the new one.
+    LaunchedEffect(ttsController, doc.kite, view) {
+        ttsController?.let { wireReadAloud(it) }
+    }
+
+    LaunchedEffect(view, annotations.toList(), ttsController?.status?.index, ttsController?.status?.start) {
         val saved = annotations.mapNotNull { doc.toKiteHighlight(it) }
         val status = ttsController?.status
         val spoken = if (status != null && status.state != com.agentreader.mobile.tts.ReadAloudState.Idle) {
@@ -298,13 +331,17 @@ fun ReaderScreen(
         }
         view.highlights = if (spoken == null) saved else saved + spoken
     }
-    LaunchedEffect(ttsController?.status?.start) {
+    LaunchedEffect(view, ttsController?.status?.start) {
         val status = ttsController?.status ?: return@LaunchedEffect
         if (status.state == com.agentreader.mobile.tts.ReadAloudState.Idle) return@LaunchedEffect
         delay(150)
         view.scrollTo(view.currentLocation)
     }
-    LaunchedEffect(doc.meta.id) {
+    LaunchedEffect(view) {
+        // A previous document's zoom means nothing on this one.
+        view.resetZoom()
+    }
+    LaunchedEffect(doc.kite, view) {
         snapshotFlow { view.isScrollInProgress }.collectLatest { scrolling ->
             if (!scrolling) {
                 delay(600)
@@ -313,10 +350,46 @@ fun ReaderScreen(
         }
     }
 
+    // --- Reflow: a reflowable book's page is the reading area, so the text wraps to the window ---
+    val density = LocalDensity.current
+    val reflowTarget = remember(stageSize, layout, doc.isEpub, density) {
+        if (!doc.isEpub || stageSize.width <= 0 || stageSize.height <= 0) {
+            null
+        } else {
+            // A spread puts two pages side by side, so each page gets half the area.
+            val pageWidthPx = if (layout is KiteDocLayout.Spread) {
+                stageSize.width / 2f
+            } else {
+                stageSize.width.toFloat()
+            }
+            ReaderPageSize(
+                width = (pageWidthPx / density.density).toDouble(),
+                height = (stageSize.height / density.density).toDouble(),
+            )
+        }
+    }
+    LaunchedEffect(reflowTarget) {
+        val target = reflowTarget ?: return@LaunchedEffect
+        if (target == state.pageSize) return@LaunchedEffect
+        // Dragging a window edge reports a size per frame; only the one it settles on is laid out.
+        delay(REFLOW_SETTLE_MS)
+        // Read-aloud holds character offsets into the text it queued, and a reflow rewrites that
+        // text: stop rather than let the highlight and the voice drift apart.
+        ttsController?.let { controller ->
+            if (controller.status.state != com.agentreader.mobile.tts.ReadAloudState.Idle) controller.stop()
+        }
+        state.reflow(target.width, target.height, view.currentBookmark())
+    }
+
     // The top/bottom bars float over the page; the stage itself keeps the full height. On desktop
     // the surrounding chrome is fixed, so the stage is just the canvas.
     val stage: @Composable (Boolean) -> Unit = { desktop ->
-        Box(Modifier.fillMaxSize().background(Color(ReaderAppearanceColors.viewportBackground(appearance.theme)))) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onSizeChanged { stageSize = it }
+                .background(Color(ReaderAppearanceColors.viewportBackground(appearance.theme))),
+        ) {
             KiteDocView(
                 state = view,
                 modifier = Modifier
