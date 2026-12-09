@@ -402,19 +402,35 @@ fun ReaderScreen(
         state.reflow(target.width, target.height, view.currentBookmark())
     }
 
+    // The read-aloud bar floats over the page and stays for as long as it plays, so the page is laid
+    // out into the room above it instead of under it. It is a reservation, not a measurement: the
+    // bar is a fixed height, and a page that re-flowed every time it appeared would be worse than a
+    // strip of margin at the bottom.
+    //
+    // Only on the phone and tablet layouts: there the page is the whole screen, so the bar lands on
+    // the last line. In a desktop window the page's own bottom margin is already taller than the bar
+    // and the paper reaching the bottom edge looks better than a strip of background under it.
+    val bottomReserve = if (ttsController != null && width != ArWidth.Desktop) {
+        ReadAloudBarHeight + ReadAloudBarMargin * 2
+    } else {
+        0.dp
+    }
+
     // The top/bottom bars float over the page; the stage itself keeps the full height. On desktop
     // the surrounding chrome is fixed, so the stage is just the canvas.
     val stage: @Composable (Boolean) -> Unit = { desktop ->
         Box(
             Modifier
                 .fillMaxSize()
-                .onSizeChanged { stageSize = it }
                 .background(Color(ReaderAppearanceColors.viewportBackground(appearance.theme))),
         ) {
             KiteDocView(
                 state = view,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(bottom = bottomReserve)
+                    // After the padding, so this is the size the page is actually drawn in.
+                    .onSizeChanged { stageSize = it }
                     .pointerInput(rectMode, desktop) {
                         if (!rectMode && !desktop) {
                             detectTapGestures(onTap = { barsVisible = !barsVisible })
@@ -479,7 +495,7 @@ fun ReaderScreen(
             )
 
             if (rectMode) {
-                RectSelectionOverlay(view) { start, end ->
+                RectSelectionOverlay(view, Modifier.fillMaxSize().padding(bottom = bottomReserve)) { start, end ->
                     rectMode = false
                     addRectAnnotation(doc, state.engine, annotations, view, start, end, state::reportError)
                 }
@@ -617,7 +633,7 @@ fun ReaderScreen(
                             }
                         },
                         onNext = { ttsController.nextSentence() },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = ReadAloudBarMargin),
                     )
                 }
                 if (!desktop) {
@@ -1623,13 +1639,14 @@ private fun ReaderPanelBody(
 @Composable
 private fun RectSelectionOverlay(
     view: KiteDocViewState,
+    modifier: Modifier = Modifier,
     onDone: (KitePageHit, KitePageHit) -> Unit,
 ) {
     var start by remember { mutableStateOf<Offset?>(null) }
     var current by remember { mutableStateOf<Offset?>(null) }
 
     Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
+        modifier.fillMaxSize().pointerInput(Unit) {
             detectDragGestures(
                 onDragStart = { offset ->
                     start = offset

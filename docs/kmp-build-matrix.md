@@ -739,6 +739,35 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 出现（第一张图）—— 机制在真实组装里生效，常量只是取值问题。`./run.sh test` 五模块 266 项全绿；
 桌面 `--device desktop` 渲染无变化。
 
+### 阅读器：朗读条改成一条矮的，页面给它让出位置（2026-12-09）
+
+上一条把标题栏和工具条改成自动收起之后，还有一条是**常驻**的：朗读迷你条。它不在 `barsVisible`
+的控制里 —— 朗读期间一直贴在页面底部，而页现在按整个阅读区排版，最后两行就被它压着。
+
+改法分两半：
+
+- **条本身变矮**（[`ReadAloud.kt`](../../kmp/ui/src/commonMain/kotlin/com/agentreader/mobile/ui/ReadAloud.kt)）：
+  固定 `ReadAloudBarHeight = 44.dp`（原来随两行文字 + 36 dp 按钮长到 ~56 dp），三颗按钮 32 dp，
+  句子那行用 `bodySmall`，外边距 4 dp —— 合计 52 dp。固定高度是刻意的：下面的预留要能算准，
+  一句话变长就把条撑高、再吃掉它本来要省出来的那行，就本末倒置了
+- **页面让出这条**（[`ReaderScreen.kt`](../../kmp/ui/src/commonMain/kotlin/com/agentreader/mobile/ui/ReaderScreen.kt)）：
+  手机/平板的页按 `阅读区 − 52 dp` 排版（`Modifier.padding(bottom = …)` 挂在 KiteDocView 上，
+  `onSizeChanged` 在 padding 之后量，所以量到的就是页真正被画的那块），矩形框选的命中区同样内缩；
+  条就落在这条预留带里，不再压字。是**预留**而不是「量了再改」：按一下播放就重排一次、而且重排会
+  停朗读，等于点不响
+
+![朗读条在预留带里：正文到它上面就结束](images/epub-reflow/after-390x844-read-aloud-bar.png)
+
+桌面**不预留**：那边的纸张页边距（5.5% 宽 ≈ 43 pt）本来就比条高，而桌面窗口里纸张顶到窗口底边比
+底部横一条背景色好看 —— 实测改前后渲染逐字节相同。手机/平板合起来只让出 6%（844 dp 里的 52 dp），
+比「整条常驻压住两行」划算。
+
+![手机：两条栏收起，正文铺满到预留带](images/epub-reflow/after-390x844-chrome-hidden.png)
+
+验证：390×844 dp（780×1688 px @2x）渲染三张图 —— 栏收起时正文顶部贴边、底部停在预留带；模拟一个
+朗读会话时条正好坐在预留带里、三颗按钮与句子都在 44 dp 内。`./run.sh test` 五模块 266 项全绿；
+`:ui:compileKotlinIosSimulatorArm64`、`:app-android:assembleDebug` 通过。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；

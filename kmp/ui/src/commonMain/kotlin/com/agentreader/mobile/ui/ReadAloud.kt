@@ -36,6 +36,16 @@ import com.agentreader.mobile.tts.ReadAloudStatus
 import kotlin.math.abs
 
 /**
+ * Size of the compact bar, and of the margin around it.
+ *
+ * The bar floats over the page, so the reader lays the book out into the area above it: these two
+ * numbers are the reservation (`bar + margin × 2`) the page has to keep free at the bottom. Keeping
+ * the height fixed is what lets the reservation be exact instead of measured-then-corrected.
+ */
+internal val ReadAloudBarHeight = 44.dp
+internal val ReadAloudBarMargin = 4.dp
+
+/**
  * The compact read-aloud bar: the sentence, previous/pause/next. Tapping it opens the full player,
  * where speed and engine policy live. This keeps five text buttons off a phone's bottom edge.
  */
@@ -72,15 +82,18 @@ fun ReadAloudMini(
     Row(
         modifier
             .fillMaxWidth()
+            // A fixed height: the reader reserves exactly this much at the bottom of the page, and
+            // a bar that grew with a long sentence would eat into the text it was meant to spare.
+            .height(ReadAloudBarHeight)
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onOpen)
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            Modifier.size(width = 16.dp, height = 18.dp),
+            Modifier.size(width = 14.dp, height = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
@@ -88,13 +101,13 @@ fun ReadAloudMini(
             for (height in heights) {
                 Box(
                     Modifier
-                        .size(width = 3.dp, height = (5 + height * 11).dp)
+                        .size(width = 3.dp, height = (4 + height * 10).dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary),
                 )
             }
         }
-        Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 when (status.state) {
                     ReadAloudState.Speaking -> "朗读中 · ${status.index + 1}/${status.total}"
@@ -103,22 +116,23 @@ fun ReadAloudMini(
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = LocalArColors.current.textMuted,
+                maxLines = 1,
             )
             Text(
                 status.text.ifBlank { status.error ?: "准备朗读" },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
-        ArIconButton(ArIcon.Previous, "上一句", onPrevious, size = 36.dp)
+        ArIconButton(ArIcon.Previous, "上一句", onPrevious, size = 32.dp)
         ArIconButton(
             if (speaking) ArIcon.Pause else ArIcon.Play,
             if (speaking) "暂停" else "继续",
             onToggle,
-            size = 36.dp,
+            size = 32.dp,
         )
-        ArIconButton(ArIcon.Next, "下一句", onNext, size = 36.dp)
+        ArIconButton(ArIcon.Next, "下一句", onNext, size = 32.dp)
     }
 }
 
