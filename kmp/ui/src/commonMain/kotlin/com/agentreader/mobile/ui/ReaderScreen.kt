@@ -17,6 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +63,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +112,33 @@ private const val REFLOW_SETTLE_MS = 350L
  * restarts the countdown, so they do stay while someone is actually using them.
  */
 private const val CHROME_IDLE_MS = 4000L
+
+/**
+ * A finger that goes down and up within this long is a tap on the page (which shows or hides the
+ * bars), rather than a press that started a selection.
+ */
+private const val CHROME_TAP_MS = 300L
+
+/**
+ * Two chrome toggles closer together than this are one tap.
+ *
+ * A tap can be reported twice — `KiteDocView`'s own stray-tap callback and the pointer handler on the
+ * page — and two toggles for one finger would cancel each other out, leaving the bars exactly where
+ * they were.
+ */
+internal const val CHROME_TAP_DEDUPE_MS = 250L
+
+/** Lets the first report of a tap through and ignores the same finger arriving twice. */
+internal class ChromeTapGate(private val windowMs: Long = CHROME_TAP_DEDUPE_MS) {
+    private var lastAt: Long? = null
+
+    fun accept(now: Long): Boolean {
+        val previous = lastAt
+        if (previous != null && now - previous < windowMs) return false
+        lastAt = now
+        return true
+    }
+}
 
 /** The panel that may be docked on a tablet or shown as a bottom sheet on a phone. */
 enum class ReaderPanel { None, Toc, Search, Annotations, Display, Chat, Player }
@@ -416,6 +447,20 @@ fun ReaderScreen(
         0.dp
     }
 
+    /**
+     * Shows the bars when they are hidden and hides them when they are up — what a tap on the page
+     * does in every other reader.
+     *
+     * Two sources report that tap (see the pointer handler on the page), and a finger can reach
+     * both, so each toggle is stamped: a second one within [CHROME_TAP_DEDUPE_MS] is the same tap.
+     */
+    val tapGate = remember { ChromeTapGate() }
+
+    fun toggleChrome() {
+        if (!tapGate.accept(com.agentreader.mobile.engine.currentTimeMillis())) return
+        barsVisible = !barsVisible
+    }
+
     // The top/bottom bars float over the page; the stage itself keeps the full height. On desktop
     // the surrounding chrome is fixed, so the stage is just the canvas.
     val stage: @Composable (Boolean) -> Unit = { desktop ->
@@ -431,11 +476,35 @@ fun ReaderScreen(
                     .padding(bottom = bottomReserve)
                     // After the padding, so this is the size the page is actually drawn in.
                     .onSizeChanged { stageSize = it }
+                    // Tap the page to bring the bars back. The viewer gets first say (selection,
+                    // links, paging), so this watches on the Final pass and acts on what is left:
+                    // a finger that went down and up without moving, quickly. It exists because
+                    // `onTap` below is only wired up by the paged and spread layouts — the
+                    // continuous one never calls it, and the bars would be gone for good there.
                     .pointerInput(rectMode, desktop) {
-                        if (!rectMode && !desktop) {
-                            detectTapGestures(onTap = { barsVisible = !barsVisible })
+                        if (rectMode || desktop) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Final,
+                            )
+                            var moved = false
+                            var up: PointerInputChange? = null
+                            while (up == null) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    moved = true
+                                }
+                                if (!change.pressed) up = change
+                            }
+                            val released = up ?: return@awaitEachGesture
+                            val quick = released.uptimeMillis - down.uptimeMillis < CHROME_TAP_MS
+                            if (!moved && quick) toggleChrome()
                         }
                     },
+                // The viewer's own "this tap hit nothing" callback, for the layouts that have one.
+                onTap = { if (!rectMode && !desktop) toggleChrome() },
                 layout = layout,
                 zoomSpec = KiteZoomSpec(
                     pinchEnabled = true,

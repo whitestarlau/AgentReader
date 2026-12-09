@@ -768,6 +768,42 @@ SDK 里没有这些符号（三个 SDK 都查过，macOS 15.5 也没有）。
 朗读会话时条正好坐在预留带里、三颗按钮与句子都在 44 dp 内。`./run.sh test` 五模块 266 项全绿；
 `:ui:compileKotlinIosSimulatorArm64`、`:app-android:assembleDebug` 通过。
 
+### 阅读器：点一下页面就能把工具栏叫回来（2026-12-09）
+
+两条栏改成自动收起之后，紧接着的问题是**叫不回来**：代码里明明有
+`detectTapGestures(onTap = { barsVisible = !barsVisible })`，但真机上点了没反应。
+
+根因是手势被消费掉了。那个 `pointerInput` 挂在 `KiteDocView` 的 modifier 链上（外层），而 KitePDF
+自己的手势（选区、拖拽、翻页、长按）在里层先吃到事件并消费掉，外层的 `detectTapGestures` 拿到的
+是「已经被消费的 down」，于是整段手势被它自己放弃。查 KitePDF 0.14.0 的 `KiteGesturesKt`，它本来
+就有一个专门给这种场景的入口：
+
+- `KiteDocView(onTap = …)` → `KiteGesturesKt.kiteStrayTaps(modifier, onTap)`：「这一下没落在链接 /
+  高亮 / 表单上」的回调。`PagedLayout` 与 `SpreadLayout` 都接了；
+- 但 **`ContinuousLayout` 只是把它收下、从不调用**（字节码里整个方法没有任何 `Function1.invoke`），
+  所以连续滚动模式下这条路是不通的 —— 而连续滚动正好是手机上常用的模式。
+
+改法：两条腿，并用时间戳去重（一次点击两个回调都收到时只算一次，`ChromeTapGate`）：
+
+| 来源 | 覆盖 |
+| --- | --- |
+| `KiteDocView(onTap = …)` | 单页 / 双页对开（库自己的「放进」判定，链接、高亮不算） |
+| 自己写的 `pointerInput`：`awaitFirstDown(requireUnconsumed = false, pass = Final)` → 盯着同一根手指，`位置没超过 touchSlop` 且 `按下到抬起 < 300 ms` 才算点击 | 连续滚动，以及任何一个库没接 `onTap` 的版式 |
+
+自己那条不消费任何事件（只在 Final 阶段旁观），所以不会影响选区、拖拽、双指缩放；双指时跟的那根
+手指会位移，因此被排除。`rectMode`（矩形框选）和桌面端不参与 —— 桌面工具栏是真实占位的一行。
+
+验证：`./run.sh test` 五模块 **269 项全绿**（新增 `ChromeTapGateTest` 3 项：一次点击只翻一次、
+窗口过后可以再翻、时间戳为 0 也算正常时间）；`:ui:compileKotlinIosSimulatorArm64`、
+`:app-android:assembleDebug` 通过；桌面 `--device phone` 渲染正常（新加的 `pointerInput` 在
+attach 时就跑，渲染不报错）。
+
+**这一条是本次唯一没有运行时验证的改动**：本机既没有连着的设备，`.android-sdk` 里也没有 emulator，
+而 `ImageComposeScene` 不暴露 `sendPointerEvent`（只有 `ComposeScene` 接口有，它的工厂需要
+`FrameRecomposer` + `PlatformContext`，等于要一个真窗口），合成不出一次点击。所以「点一下 → 栏回来」
+只能等真机试：如果没有反应，先看是哪个版式（连续滚动的覆盖面最薄），再决定要不要把
+`CHROME_TAP_MS` / 去重窗口调松。
+
 ## 7. 下一步（按计划）
 
 1. iOS 运行验证：本机缺 iOS 18.5 平台运行时（`xcrun simctl list runtimes` 为空），`xcodebuild` 无法解析 destination；
