@@ -140,6 +140,27 @@ export KONAN_DATA_DIR="$PWD/.konan"
 
 首次构建会下载 Gradle、Kotlin/Native、Android platform 36 与 build-tools 36（约 1–2 GB）。
 
+### 一键出 Android 包
+
+`build-apk.sh` 把上面那串环境变量和 Gradle 任务都包好了，并且比 `assembleDebug` 多做了三件事：
+用 `apksigner` 复核签名、用 `aapt2` 读出包名/版本/架构、把产物按 `AgentReader-<版本>-<变体>.apk`
+归档到仓库根目录。
+
+```bash
+./build-apk.sh --check           # 先体检：JDK / SDK / build-tools / 签名配置
+./build-apk.sh                   # release APK（默认）
+./build-apk.sh debug --clean     # debug APK，先清 :app-android/build
+./build-apk.sh --bundle          # AAB（Play 用，本机装不上）
+./build-apk.sh --install         # 编完 adb install -r 并启动
+./build-apk.sh --init-keystore   # 生成 release keystore，写进 local.properties
+./build-apk.sh -h                # 全部参数
+```
+
+签名：`local.properties` 里的 `agentreader.release*` 四项齐全才会用正式证书，否则 release
+退回 debug 签名（同签名可覆盖安装，适合自测）。`--init-keystore` 会用 `keytool` 生成一个
+PKCS12 keystore 到 `kmp/.keystore/`（已在 `.gitignore` 里）并填好 `local.properties`；
+这个文件要自己备份，丢了就发不出能覆盖安装的升级包。
+
 ## CI
 
 `.github/workflows/kmp.yml`：JVM 单测 + 桌面宿主编译、Android debug APK、macOS 上的

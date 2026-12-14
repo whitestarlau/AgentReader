@@ -21,3 +21,7 @@ local.properties
 
 # 受限机器上 run.sh 的书库副本
 .run-data/
+
+# build-apk.sh 的出包产物与失败日志（keystore 由 --init-keystore 生成）
+.keystore/
+build-apk.log
